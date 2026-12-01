@@ -316,6 +316,8 @@ class MarkdownEditor(QTextEdit):
 
         # Debounced blockquote, list, and checkbox margin updates & atomic batch edit guard
         self._updating_margins: bool = False
+        self._fixed_height_blocks: Set[int] = set()
+        self._last_viewport_width: int = 0
         self._margin_timer = QTimer(self)
         self._margin_timer.setSingleShot(True)
         self._margin_timer.setInterval(50)
@@ -1315,6 +1317,35 @@ class MarkdownEditor(QTextEdit):
         card_h = float(header_h + top_pad + len(cr.lines) * line_h + bot_pad)
         return QRectF(float(r_top.left()), float(r_top.top()), avail_w, card_h)
 
+    def _collect_card_region_blocks(self) -> Set[int]:
+        """Return block indices belonging to height-reserving card regions (code, video, image)."""
+        blocks: Set[int] = set()
+        for cr in self.highlighter.code_regions:
+            blocks.update(range(cr.start_block, cr.end_block + 1))
+        for vr in self.highlighter.video_regions:
+            blocks.update(range(vr.start_block, vr.end_block + 1))
+        for ir in self.highlighter.image_regions:
+            blocks.update(range(ir.start_block, ir.end_block + 1))
+        return blocks
+
+    def _shift_fixed_height_blocks(self, edit_block: int, signed_delta: int) -> Set[int]:
+        """Return old and shifted block indices for previously fixed-height blocks after line insertions/deletions."""
+        if signed_delta == 0 or not self._fixed_height_blocks:
+            return set(self._fixed_height_blocks)
+        affected: Set[int] = set(self._fixed_height_blocks)
+        shifted: Set[int] = set()
+        threshold = max(0, edit_block - max(0, signed_delta))
+        for b_num in self._fixed_height_blocks:
+            if b_num >= threshold:
+                new_bn = b_num + signed_delta
+                if new_bn >= 0:
+                    shifted.add(new_bn)
+                    affected.add(new_bn)
+            else:
+                shifted.add(b_num)
+        self._fixed_height_blocks = shifted
+        return affected
+
     def _schedule_margin_update(
         self,
         *,
@@ -1331,13 +1362,15 @@ class MarkdownEditor(QTextEdit):
     def _flush_deferred_regions(self) -> None:
         """Run debounced full-document region scan for large notes and rehighlight changed blocks."""
         changed = self.highlighter.refresh_regions()
+        card_blocks = self._fixed_height_blocks | self._collect_card_region_blocks()
         if changed:
             doc = self.document()
             for b_num in changed:
                 b = doc.findBlockByNumber(b_num)
                 if b.isValid():
                     self.highlighter.rehighlightBlock(b)
-            self._schedule_margin_update(blocks=changed)
+        if changed or card_blocks:
+            self._schedule_margin_update(blocks=changed | card_blocks)
         self.viewport().update()
 
     def _update_block_margins(self) -> None:
@@ -1441,6 +1474,11 @@ class MarkdownEditor(QTextEdit):
                     c = QTextCursor(b)
                     c.setBlockFormat(bf)
 
+            desired_fixed_blocks: Set[int] = (
+                set(inactive_code_blocks)
+                | set(inactive_video_blocks)
+                | set(inactive_image_blocks)
+            )
             try:
                 if dirty_blocks is None:
                     if self._needs_bulk_line_height and doc.blockCount() > 100:
@@ -1457,10 +1495,13 @@ class MarkdownEditor(QTextEdit):
                         _apply_to_block(b)
                         b = b.next()
                 else:
-                    for b_num in sorted(dirty_blocks):
+                    reconcile_blocks = dirty_blocks | desired_fixed_blocks | self._fixed_height_blocks
+                    for b_num in sorted(reconcile_blocks):
                         b = doc.findBlockByNumber(b_num)
                         if b.isValid():
                             _apply_to_block(b)
+                self._fixed_height_blocks = desired_fixed_blocks
+                self._last_viewport_width = self.viewport().width()
             finally:
                 cur.endEditBlock()
         finally:
@@ -1564,6 +1605,8 @@ class MarkdownEditor(QTextEdit):
 
             self.highlighter.active_block_number = cur.block().blockNumber()
             self.highlighter.cursor_pos_in_block = cur.positionInBlock()
+            self._fixed_height_blocks = self._collect_card_region_blocks()
+            self._last_viewport_width = self.viewport().width()
             self.verticalScrollBar().setValue(max(0, scroll_y))
             self.reset_horizontal_scroll()
             QTimer.singleShot(0, self.reset_horizontal_scroll)
@@ -1654,25 +1697,10 @@ class MarkdownEditor(QTextEdit):
             self.setTextCursor(target_c)
 
             new_block_count = doc.blockCount()
-            block_delta = abs(new_block_count - old_block_count)
+            signed_delta = new_block_count - old_block_count
+            block_delta = abs(signed_delta)
             self._last_block_count = new_block_count
 
-            b_start = doc.findBlock(min(replace_start, doc_len))
-            b_end = doc.findBlock(min(replace_start + len(replacement), doc_len))
-            if (
-                block_delta <= 5
-                and b_start.isValid()
-                and b_end.isValid()
-                and (b_end.blockNumber() - b_start.blockNumber()) <= 25
-            ):
-                self._dirty_margin_blocks = set(
-                    range(max(0, b_start.blockNumber() - 1), b_end.blockNumber() + 2)
-                )
-            else:
-                self._dirty_margin_blocks = None
-
-            self._update_block_margins()
-            self._margin_timer.stop()
             b_cur = target_c.block()
             self.highlighter.active_block_number = b_cur.blockNumber()
             self.highlighter.cursor_pos_in_block = target_c.positionInBlock()
@@ -1693,6 +1721,30 @@ class MarkdownEditor(QTextEdit):
             else:
                 self._region_timer.stop()
                 changed = self.highlighter.refresh_regions()
+
+            b_start = doc.findBlock(min(replace_start, doc_len))
+            b_end = doc.findBlock(min(replace_start + len(replacement), doc_len))
+            shifted_fixed = self._shift_fixed_height_blocks(
+                b_start.blockNumber() if b_start.isValid() else b_cur.blockNumber(),
+                signed_delta,
+            )
+            if (
+                block_delta <= 5
+                and b_start.isValid()
+                and b_end.isValid()
+                and (b_end.blockNumber() - b_start.blockNumber()) <= 25
+            ):
+                self._dirty_margin_blocks = (
+                    set(range(max(0, b_start.blockNumber() - 1), b_end.blockNumber() + 2))
+                    | changed
+                    | shifted_fixed
+                    | self._collect_card_region_blocks()
+                )
+            else:
+                self._dirty_margin_blocks = None
+
+            self._update_block_margins()
+            self._margin_timer.stop()
 
             for b_num in changed:
                 b = doc.findBlockByNumber(b_num)
@@ -1729,6 +1781,20 @@ class MarkdownEditor(QTextEdit):
                 menu.removeAction(act)
         menu.exec(event.globalPos())
 
+    def _insert_standalone_image_markdown(self, snippets: list[str]) -> None:
+        """Insert one or more Markdown image lines cleanly on standalone line(s)."""
+        cursor = self.textCursor()
+        block_text = cursor.block().text()
+        col = cursor.positionInBlock()
+        prefix = "\n" if block_text[:col].strip() else ""
+        suffix = "\n" if block_text[col:].strip() else ""
+        payload = f"{prefix}" + "\n".join(snippets) + f"{suffix}"
+        cursor.beginEditBlock()
+        try:
+            cursor.insertText(payload)
+        finally:
+            cursor.endEditBlock()
+
     def insertFromMimeData(self, source: QMimeData) -> None:
         """Handle pasting clipboard images, copied image files, or clean plain-text Markdown."""
         base_dir = self._note_dir or self._vault_root
@@ -1748,12 +1814,7 @@ class MarkdownEditor(QTextEdit):
                     if rel:
                         snippets.append(f"![{img_path.stem}]({rel})")
                 if snippets:
-                    cursor = self.textCursor()
-                    cursor.beginEditBlock()
-                    try:
-                        cursor.insertText("\n".join(snippets))
-                    finally:
-                        cursor.endEditBlock()
+                    self._insert_standalone_image_markdown(snippets)
                     self.image_pasted.emit()
                     return
 
@@ -1768,12 +1829,7 @@ class MarkdownEditor(QTextEdit):
             if qimg is not None and not qimg.isNull():
                 rel = save_pasted_image(qimg, base_dir)
                 if rel:
-                    cursor = self.textCursor()
-                    cursor.beginEditBlock()
-                    try:
-                        cursor.insertText(f"![Image]({rel})")
-                    finally:
-                        cursor.endEditBlock()
+                    self._insert_standalone_image_markdown([f"![Image]({rel})"])
                     self.image_pasted.emit()
                     return
 
@@ -1917,10 +1973,12 @@ class MarkdownEditor(QTextEdit):
         cur_block = cursor.block()
         cur_bn = cur_block.blockNumber()
         new_block_count = doc.blockCount()
-        block_delta = abs(new_block_count - self._last_block_count)
+        signed_delta = new_block_count - self._last_block_count
+        block_delta = abs(signed_delta)
         self._last_block_count = new_block_count
         removed_sample = ""
         inserted_sample = ""
+        shifted_fixed = self._shift_fixed_height_blocks(cur_bn, signed_delta)
 
         if not self._applying_undo_redo:
             if block_delta > 5:
@@ -1930,6 +1988,7 @@ class MarkdownEditor(QTextEdit):
                 if block_delta > 0:
                     dirty.add(max(0, cur_bn - 1))
                     dirty.add(cur_bn + 1)
+                    dirty.update(shifted_fixed)
                 self._schedule_margin_update(blocks=dirty)
 
             if had_text_mutation:
@@ -1987,6 +2046,9 @@ class MarkdownEditor(QTextEdit):
                 b = doc.findBlockByNumber(b_num)
                 if b.isValid():
                     self.highlighter.rehighlightBlock(b)
+            card_blocks = self._collect_card_region_blocks()
+            if changed or (signed_delta != 0 and (card_blocks or shifted_fixed)):
+                self._schedule_margin_update(blocks=changed | card_blocks | shifted_fixed)
         self.viewport().update()
 
     def _on_cursor_position_changed(self) -> None:
@@ -2313,6 +2375,7 @@ class MarkdownEditor(QTextEdit):
                 painter.restore()
 
         # 4.8 Render Inactive Markdown Image Previews (![alt](path))
+        mismatched_card_blocks: Set[int] = set()
         for ir in self.highlighter.image_regions:
             if ir.start_block <= active_bn <= ir.end_block:
                 continue
@@ -2331,6 +2394,13 @@ class MarkdownEditor(QTextEdit):
                 root_dir=self._vault_root,
             )
             img_w, img_h = get_image_card_dimensions(pix, avail_w, ui_scale=scale)
+            expected_h = float(img_h + round(12.0 * scale))
+            img_bf = b_img.blockFormat()
+            if (
+                img_bf.lineHeightType() != QTextBlockFormat.LineHeightTypes.FixedHeight.value
+                or abs(img_bf.lineHeight() - expected_h) > 1.0
+            ):
+                mismatched_card_blocks.add(ir.start_block)
             img_top = block_vp_top + round(6.0 * scale)
             img_rect = QRectF(float(r_top.left()), img_top, img_w, img_h)
 
@@ -2354,6 +2424,13 @@ class MarkdownEditor(QTextEdit):
                 corner_r = round(8.0 * scale, 1)
                 painter.drawRoundedRect(img_rect, corner_r, corner_r)
                 painter.restore()
+
+        if (
+            mismatched_card_blocks
+            and not self._updating_margins
+            and not self._margin_timer.isActive()
+        ):
+            self._schedule_margin_update(blocks=mismatched_card_blocks)
 
         # 5. Render Checkboxes, Inactive Bullets & Inactive Inline Math ($...$)
         # Start strictly from the first visible block in the viewport for O(viewport) performance
@@ -3375,9 +3452,14 @@ class MarkdownEditor(QTextEdit):
             self.blockSignals(prev_blocked)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
-        """Update bottom overscroll margin whenever the editor viewport resizes."""
+        """Update bottom overscroll margin and recalibrate card heights when editor width changes."""
         super().resizeEvent(event)
         self._update_bottom_overscroll_margin()
+        vp_w = self.viewport().width()
+        if vp_w != self._last_viewport_width:
+            self._last_viewport_width = vp_w
+            if self.highlighter.image_regions or self.highlighter.video_regions:
+                self._schedule_margin_update(blocks=self._collect_card_region_blocks())
 
     def leaveEvent(self, event: QEvent) -> None:
         """Clear button and card hover states when the cursor leaves the editor."""

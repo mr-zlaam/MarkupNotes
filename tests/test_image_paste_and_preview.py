@@ -137,6 +137,100 @@ class TestImagePasteAndPreview(unittest.TestCase):
 
             editor.deleteLater()
 
+    def test_inserting_and_deleting_lines_above_images_preserves_exact_block_heights(self) -> None:
+        """Inserting/deleting lines or undoing above multiple images must never leave overlapping heights."""
+        from PyQt6.QtGui import QTextBlockFormat
+
+        with tempfile.TemporaryDirectory() as tmp:
+            note_dir = Path(tmp) / "Game"
+            img_dir = note_dir / "images"
+            img_dir.mkdir(parents=True)
+
+            # Portrait screenshot 1 (240x400) and portrait screenshot 2 (200x300)
+            img1 = QImage(240, 400, QImage.Format.Format_ARGB32)
+            img1.fill(QColor("#30d158"))
+            self.assertTrue(img1.save(str(img_dir / "shot1.png"), "PNG"))
+
+            img2 = QImage(200, 300, QImage.Format.Format_ARGB32)
+            img2.fill(QColor("#bf5af2"))
+            self.assertTrue(img2.save(str(img_dir / "shot2.png"), "PNG"))
+
+            editor = MarkdownEditor()
+            editor._note_dir = note_dir
+            editor._vault_root = Path(tmp)
+            editor.resize(700, 900)
+            editor.setPlainText(
+                "# Improvements\n"
+                "![Shot 1](images/shot1.png)\n"
+                "Screen will look like this\n"
+                "![Shot 2](images/shot2.png)\n"
+                "Start rolling to last score"
+            )
+            editor.show()
+            app.processEvents()
+
+            fixed_type = QTextBlockFormat.LineHeightTypes.FixedHeight.value
+            prop_type = QTextBlockFormat.LineHeightTypes.ProportionalHeight.value
+
+            # Insert 2 newlines at the top (line 0), shifting both images down by 2 blocks
+            c = editor.textCursor()
+            c.setPosition(len("# Improvements"))
+            editor.setTextCursor(c)
+            c.insertText("\nIntro line 1\nIntro line 2")
+            app.processEvents()
+            editor._update_block_margins()
+            app.processEvents()
+
+            # Now: block 3 = shot1 (400+12), block 4 = text, block 5 = shot2 (300+12), block 6 = text
+            doc = editor.document()
+            self.assertEqual(doc.findBlockByNumber(1).blockFormat().lineHeightType(), prop_type)
+            self.assertEqual(doc.findBlockByNumber(2).blockFormat().lineHeightType(), prop_type)
+            self.assertEqual(doc.findBlockByNumber(3).blockFormat().lineHeightType(), fixed_type)
+            self.assertAlmostEqual(doc.findBlockByNumber(3).blockFormat().lineHeight(), 412.0, delta=2.0)
+            self.assertEqual(doc.findBlockByNumber(4).blockFormat().lineHeightType(), prop_type)
+            self.assertEqual(doc.findBlockByNumber(5).blockFormat().lineHeightType(), fixed_type)
+            self.assertAlmostEqual(doc.findBlockByNumber(5).blockFormat().lineHeight(), 312.0, delta=2.0)
+            self.assertEqual(doc.findBlockByNumber(6).blockFormat().lineHeightType(), prop_type)
+
+            # Undo restores original block positions and exact heights
+            editor.undo()
+            app.processEvents()
+            self.assertEqual(doc.findBlockByNumber(1).blockFormat().lineHeightType(), fixed_type)
+            self.assertAlmostEqual(doc.findBlockByNumber(1).blockFormat().lineHeight(), 412.0, delta=2.0)
+            self.assertEqual(doc.findBlockByNumber(2).blockFormat().lineHeightType(), prop_type)
+            self.assertEqual(doc.findBlockByNumber(3).blockFormat().lineHeightType(), fixed_type)
+            self.assertAlmostEqual(doc.findBlockByNumber(3).blockFormat().lineHeight(), 312.0, delta=2.0)
+
+            editor.deleteLater()
+
+    def test_paste_image_on_non_empty_line_isolates_onto_standalone_line(self) -> None:
+        """Pasting an image while cursor is on a text line places it on its own line so it renders."""
+        with tempfile.TemporaryDirectory() as tmp:
+            note_dir = Path(tmp) / "Notes"
+            note_dir.mkdir()
+
+            editor = MarkdownEditor()
+            editor._note_dir = note_dir
+            editor._vault_root = Path(tmp)
+            editor.setPlainText("Hello world")
+
+            c = editor.textCursor()
+            c.setPosition(len("Hello world"))
+            editor.setTextCursor(c)
+
+            img = QImage(100, 100, QImage.Format.Format_ARGB32)
+            img.fill(QColor("#0a84ff"))
+            mime = QMimeData()
+            mime.setImageData(img)
+            editor.insertFromMimeData(mime)
+
+            lines = editor.toPlainText().splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertEqual(lines[0], "Hello world")
+            self.assertTrue(lines[1].startswith("![Image](images/pasted-"))
+
+            editor.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
