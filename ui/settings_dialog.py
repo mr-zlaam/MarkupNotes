@@ -8,7 +8,7 @@ import subprocess
 import sys
 from typing import Callable, List, Optional, Tuple
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import (
     QBrush,
     QColor,
@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.config import ConfigManager
+from ui.theme import get_active_palette, get_tooltip_qss
 from utils.icons import (
     create_backup_icon,
     create_badge_pixmap,
@@ -80,11 +81,11 @@ class ToggleSwitch(QAbstractButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
+        pal = get_active_palette()
         is_on = self.isChecked()
-        # Neutral platinum/graphite styling (no blue/indigo)
-        track_color = QColor("#555562") if is_on else QColor("#2a2a32")
-        border_color = QColor("#707080") if is_on else QColor("#3c3c46")
-        thumb_color = QColor("#f4f4f8") if is_on else QColor("#8e8e98")
+        track_color = QColor(pal.accent) if is_on else QColor(pal.bg_button)
+        border_color = QColor(pal.accent) if is_on else QColor(pal.border_strong)
+        thumb_color = QColor(pal.text_on_accent) if is_on else QColor(pal.text_dim)
 
         # Track
         rect = QRectF(0.5, 0.5, float(self.width()) - 1.0, float(self.height()) - 1.0)
@@ -108,83 +109,87 @@ class ToggleSwitch(QAbstractButton):
 class ModernComboBox(QComboBox):
     """Modern dark-themed styled combo box with vector chevron and dark item popup."""
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._chevron_icon = create_chevron_icon("down", color="#9e9ea6", size=12, stroke_width=2.0)
-
-        # Force Qt to use a standard QListView delegate to prevent unstyled native platform popups
-        list_view = QListView(self)
-        list_view.setObjectName("ModernComboListView")
-        list_view.setStyleSheet("""
-            QListView {
+    def _apply_combo_styles(self) -> None:
+        pal = get_active_palette()
+        self._chevron_icon = create_chevron_icon("down", color=pal.text_dim, size=12, stroke_width=2.0)
+        self.view().setStyleSheet(f"""
+            QListView {{
                 background-color: transparent;
-                color: #e4e4ec;
+                color: {pal.text_secondary};
                 border: none;
                 padding: 4px;
                 outline: none;
-            }
-            QListView::item {
+            }}
+            QListView::item {{
                 height: 28px;
                 padding: 4px 10px;
                 border-radius: 5px;
-                color: #e4e4ec;
-            }
-            QListView::item:hover {
-                background-color: #2c2c36;
-                color: #ffffff;
-            }
-            QListView::item:selected {
-                background-color: #383848;
-                color: #ffffff;
+                color: {pal.text_secondary};
+            }}
+            QListView::item:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QListView::item:selected {{
+                background-color: {pal.bg_selected};
+                color: {pal.text_primary};
                 font-weight: 600;
-            }
-            QScrollBar:vertical {
+            }}
+            QScrollBar:vertical {{
                 background-color: transparent;
                 width: 6px;
                 margin: 2px 0;
-            }
-            QScrollBar::handle:vertical {
-                background-color: #3a3a44;
+            }}
+            QScrollBar::handle:vertical {{
+                background-color: {pal.bg_scrollbar};
                 min-height: 20px;
                 border-radius: 3px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background-color: #555562;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background-color: {pal.bg_scrollbar_hover};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
                 height: 0px;
-            }
+            }}
         """)
-        self.setView(list_view)
-
-        self.setStyleSheet("""
-            QComboBox {
-                background-color: #24242a;
-                color: #f2f2f6;
-                border: 1px solid #3c3c46;
+        self.setStyleSheet(f"""
+            QComboBox {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 6px;
                 padding: 6px 32px 6px 12px;
                 font-size: 13px;
                 min-width: 150px;
-            }
-            QComboBox:hover {
-                background-color: #2a2a32;
-                border-color: #50505c;
-            }
-            QComboBox:focus, QComboBox:on {
-                border-color: #70707e;
-                background-color: #282830;
-            }
-            QComboBox::drop-down {
+            }}
+            QComboBox:hover {{
+                background-color: {pal.bg_hover};
+                border-color: {pal.text_dim};
+            }}
+            QComboBox:focus, QComboBox:on {{
+                border-color: {pal.accent};
+                background-color: {pal.bg_input_focus};
+            }}
+            QComboBox::drop-down {{
                 border: none;
                 background: transparent;
                 width: 0px;
-            }
+            }}
         """)
 
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        # Force Qt to use a standard QListView delegate to prevent unstyled native platform popups
+        list_view = QListView(self)
+        list_view.setObjectName("ModernComboListView")
+        self.setView(list_view)
+        self._apply_combo_styles()
+
     def showPopup(self) -> None:
-        """Ensure popup container frame is dark-themed with no light platform borders."""
+        """Ensure popup container frame matches the active theme with no platform borders."""
+        pal = get_active_palette()
         popup_frame = self.view().window()
         if isinstance(popup_frame, QFrame):
             popup_frame.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
@@ -192,12 +197,12 @@ class ModernComboBox(QComboBox):
             popup_frame.setFrameShape(QFrame.Shape.NoFrame)
             popup_frame.setLineWidth(0)
             popup_frame.setContentsMargins(0, 0, 0, 0)
-            popup_frame.setStyleSheet("""
-                QFrame {
-                    background-color: #1e1e24;
-                    border: 1px solid #3c3c48;
+            popup_frame.setStyleSheet(f"""
+                QFrame {{
+                    background-color: {pal.bg_popup};
+                    border: 1px solid {pal.border_strong};
                     border-radius: 8px;
-                }
+                }}
             """)
         super().showPopup()
 
@@ -225,16 +230,7 @@ class SettingRow(QFrame):
         self.title_text = title
         self.description_text = description
         self.setObjectName("SettingRow")
-        self.setStyleSheet("""
-            QFrame#SettingRow {
-                background-color: #222227;
-                border: 1px solid #32323a;
-                border-radius: 8px;
-            }
-            QFrame#SettingRow:hover {
-                border-color: #40404c;
-            }
-        """)
+        self._apply_row_styles()
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -244,18 +240,37 @@ class SettingRow(QFrame):
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(3)
 
+        pal = get_active_palette()
         self.title_lbl = QLabel(title, parent=self)
-        self.title_lbl.setStyleSheet("font-size: 13px; font-weight: 600; color: #f0f0f5;")
+        self.title_lbl.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {pal.text_primary};")
         text_col.addWidget(self.title_lbl)
 
+        self.desc_lbl: Optional[QLabel] = None
         if description:
             self.desc_lbl = QLabel(description, parent=self)
-            self.desc_lbl.setStyleSheet("font-size: 11px; color: #8a8a94;")
+            self.desc_lbl.setStyleSheet(f"font-size: 11px; color: {pal.text_dim};")
             self.desc_lbl.setWordWrap(True)
             text_col.addWidget(self.desc_lbl)
 
         layout.addLayout(text_col, 1)
         layout.addWidget(control_widget, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+    def _apply_row_styles(self) -> None:
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QFrame#SettingRow {{
+                background-color: {pal.bg_surface};
+                border: 1px solid {pal.border_subtle};
+                border-radius: 8px;
+            }}
+            QFrame#SettingRow:hover {{
+                border-color: {pal.border_strong};
+            }}
+        """)
+        if hasattr(self, "title_lbl"):
+            self.title_lbl.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {pal.text_primary};")
+        if getattr(self, "desc_lbl", None) is not None:
+            self.desc_lbl.setStyleSheet(f"font-size: 11px; color: {pal.text_dim};")
 
     def matches_query(self, query: str) -> bool:
         """Check if row matches search text."""
@@ -278,6 +293,9 @@ class ModernSettingsDialog(QDialog):
         self.parent_win = parent.window() if parent else None
         self._blurred_pm: Optional[QPixmap] = None
         self.setting_rows: List[SettingRow] = []
+        self._deferred_update_timer = QTimer(self)
+        self._deferred_update_timer.setSingleShot(True)
+        self._deferred_update_timer.timeout.connect(self.settings_updated.emit)
 
         self.setWindowTitle("Settings")
         if self.parent_win:
@@ -326,11 +344,11 @@ class ModernSettingsDialog(QDialog):
         self._update_card_geometry()
         self.card.setStyleSheet(f"""
             QFrame#SettingsCard {{
-                background-color: #1a1a1e;
-                border: 1px solid #383842;
+                background-color: {get_active_palette().bg_card};
+                border: 1px solid {get_active_palette().border_strong};
                 border-radius: 14px;
             }}
-            {TOOLTIP_QSS}
+            {get_tooltip_qss()}
         """)
         outer_layout.addWidget(self.card)
 
@@ -596,13 +614,14 @@ class ModernSettingsDialog(QDialog):
         layout.addWidget(r1)
         self.setting_rows.append(r1)
 
-        # 2. Interface Theme (moved from Appearance)
+        # 2. Interface Theme
         theme_combo = ModernComboBox()
-        theme_combo.addItems(["Dark Modern (Default)", "OLED Black", "System Match"])
-        theme_map = {"dark": 0, "oled": 1, "system": 2}
-        theme_combo.setCurrentIndex(theme_map.get(cfg.appearance.theme, 0))
+        theme_combo.addItems(["Follow System (Default)", "Light Mode", "Dark Mode"])
+        theme_map = {"system": 0, "light": 1, "dark": 2}
+        theme_key = (cfg.appearance.theme or "system").strip().lower()
+        theme_combo.setCurrentIndex(theme_map.get(theme_key, 0))
         theme_combo.currentIndexChanged.connect(self._on_theme_changed)
-        r2 = SettingRow("Interface Theme", "Application background palette and interface styling", theme_combo)
+        r2 = SettingRow("Interface Theme", "Follow system appearance, or force Light / Dark mode", theme_combo)
         layout.addWidget(r2)
         self.setting_rows.append(r2)
 
@@ -980,18 +999,55 @@ class ModernSettingsDialog(QDialog):
         self.settings_updated.emit()
 
     def _on_theme_changed(self, index: int) -> None:
-        themes = ["dark", "oled", "system"]
-        theme = themes[index] if index < len(themes) else "dark"
+        themes = ["system", "light", "dark"]
+        theme = themes[index] if 0 <= index < len(themes) else "system"
         self.config_manager.settings.appearance.theme = theme
         self.config_manager.save()
-        self.settings_updated.emit()
+        # Defer signal emission so QComboBox popup finishes hidePopup() before QSS repolish
+        self._deferred_update_timer.start(0)
+
+    def refresh_theme(self) -> None:
+        """Re-apply active ThemePalette colors to the Settings dialog and its controls live."""
+        pal = get_active_palette()
+        tip_qss = get_tooltip_qss(pal)
+        self.setStyleSheet(f"QDialog {{ background-color: transparent; }} {tip_qss}")
+        if hasattr(self, "card"):
+            self.card.setStyleSheet(f"""
+                QFrame#SettingsCard {{
+                    background-color: {pal.bg_card};
+                    border: 1px solid {pal.border_strong};
+                    border-radius: 14px;
+                }}
+                {tip_qss}
+            """)
+        if hasattr(self, "search_edit"):
+            self.search_edit.setStyleSheet(f"""
+                QLineEdit {{
+                    background-color: {pal.bg_input};
+                    color: {pal.text_primary};
+                    font-size: 12px;
+                    border: 1px solid {pal.border_strong};
+                    border-radius: 8px;
+                    padding: 6px 10px 6px 6px;
+                }}
+                QLineEdit:focus {{
+                    border: 1px solid {pal.accent};
+                    background-color: {pal.bg_input_focus};
+                }}
+            """)
+        for row in self.setting_rows:
+            row._apply_row_styles()
+        for combo in self.findChildren(ModernComboBox):
+            combo._apply_combo_styles()
+        self._capture_blurred_backdrop()
+        self.update()
 
     def _on_ui_scale_changed(self, index: int) -> None:
         """Persist UI zoom scale and propagate immediately."""
         scales = [0.75, 0.85, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0]
         if 0 <= index < len(scales):
             self.config_manager.update_general(ui_scale=scales[index])
-            self.settings_updated.emit()
+            self._deferred_update_timer.start(0)
 
     def _on_sort_order_changed(self, index: int) -> None:
         """Persist default file and folder sort order and notify listeners."""

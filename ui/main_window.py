@@ -97,9 +97,19 @@ class MainWindow(QMainWindow):
         self.watcher = QFileSystemWatcher(parent=self)
         self.watcher.directoryChanged.connect(self._on_external_change)
 
+        self._applied_theme_setting: str = self.config.appearance.theme
+        self._applied_resolved_theme: str = ""
         self._init_ui()
         self._setup_shortcuts()
+        self._apply_active_theme(force_refresh=False)
         self._load_initial_data()
+
+        # Follow OS color scheme changes live when theme is set to 'system'
+        app_inst = QApplication.instance()
+        if app_inst is not None and hasattr(app_inst, "styleHints"):
+            hints = app_inst.styleHints()
+            if hints is not None and hasattr(hints, "colorSchemeChanged"):
+                hints.colorSchemeChanged.connect(self._on_system_color_scheme_changed)
 
     def _init_ui(self) -> None:
         from utils.cursors import install_global_button_cursor_filter
@@ -711,9 +721,38 @@ class MainWindow(QMainWindow):
         """Return the normalized active sort order from configuration."""
         return normalize_sort_order(self.config.general.default_sort_order)
 
+    def _apply_active_theme(self, *, force_refresh: bool = True) -> None:
+        """Apply the configured theme ('system', 'light', or 'dark') across app and widgets."""
+        from ui.theme import apply_theme
+
+        app_inst = QApplication.instance()
+        theme_setting = getattr(self.config.appearance, "theme", "system")
+        pal = apply_theme(app_inst, ui_scale=self.config.general.ui_scale, theme=theme_setting)
+        changed = (
+            theme_setting != self._applied_theme_setting
+            or pal.name != self._applied_resolved_theme
+        )
+        self._applied_theme_setting = theme_setting
+        self._applied_resolved_theme = pal.name
+
+        if force_refresh and changed:
+            self.editor.refresh_theme(self.config, ui_scale=self.config.general.ui_scale)
+            self.sidebar.viewport().update() if hasattr(self.sidebar, "viewport") else self.sidebar.update()
+            self.note_list.list_widget.viewport().update()
+            if hasattr(self, "backup_panel") and hasattr(self.backup_panel, "_apply_styles"):
+                self.backup_panel._apply_styles()
+            if self._settings_dialog is not None and hasattr(self._settings_dialog, "refresh_theme"):
+                self._settings_dialog.refresh_theme()
+
+    def _on_system_color_scheme_changed(self, _scheme=None) -> None:
+        """Re-apply theme immediately when OS color scheme flips while in 'system' mode."""
+        if getattr(self.config.appearance, "theme", "system") == "system":
+            self._apply_active_theme(force_refresh=True)
+
     def _on_settings_updated(self) -> None:
         """Propagate settings changes live across UI components."""
         self.config = self.config_manager.settings
+        self._apply_active_theme(force_refresh=True)
         self._apply_ui_scale(self.config.general.ui_scale)
         self.sidebar.set_folder_colors(self.config.appearance.folder_colors)
         self.note_list.set_note_colors(self.config.appearance.note_colors)

@@ -30,6 +30,7 @@ from core.vault_sync import (
     get_vault_settings_path,
 )
 from ui.github_auth_dialog import ModernGitHubAuthDialog
+from ui.theme import get_active_palette
 from utils.icons import (
     create_backup_icon,
     create_close_icon,
@@ -248,104 +249,108 @@ class BackupPanel(QWidget):
 
         self.refresh_status()
 
-    def _init_ui(self) -> None:
-        self.setStyleSheet("""
-            QWidget#BackupPanel {
-                background-color: #1e1e1e;
-                border-left: 1px solid #2b2b2b;
-            }
-            QLabel {
+    def _apply_styles(self) -> None:
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QWidget#BackupPanel {{
+                background-color: {pal.bg_window};
+                border-left: 1px solid {pal.border_default};
+            }}
+            QLabel {{
                 background: transparent;
                 border: none;
-            }
-            QLabel#PanelHeaderTitle {
+            }}
+            QLabel#PanelHeaderTitle {{
                 font-size: 11px;
                 font-weight: 600;
-                color: #888888;
+                color: {pal.text_dim};
                 letter-spacing: 0.5px;
                 text-transform: uppercase;
-            }
-            QLabel#SectionHeader {
+            }}
+            QLabel#SectionHeader {{
                 font-size: 11px;
                 font-weight: 600;
-                color: #888888;
+                color: {pal.text_dim};
                 letter-spacing: 0.5px;
                 text-transform: uppercase;
-            }
-            QPushButton#SyncBtn {
-                background-color: #2c2c30;
-                color: #f3f3f3;
-                border: 1px solid #3c3c44;
+            }}
+            QPushButton#SyncBtn {{
+                background-color: {pal.bg_button};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 6px;
                 padding: 6px 12px;
                 font-size: 11px;
                 font-weight: 500;
-            }
-            QPushButton#SyncBtn:hover {
-                background-color: #383840;
-                border-color: #0a84ff;
-                color: #ffffff;
-            }
-            QPushButton#SyncBtn:pressed {
-                background-color: #242428;
-            }
-            QPushButton#SyncBtn:disabled {
-                background-color: #222226;
-                border-color: #2a2a30;
-                color: #606068;
-            }
-            QPushButton#LinkBtn {
+            }}
+            QPushButton#SyncBtn:hover {{
+                background-color: {pal.bg_button_hover};
+                border-color: {pal.accent};
+                color: {pal.text_primary};
+            }}
+            QPushButton#SyncBtn:pressed {{
+                background-color: {pal.bg_surface};
+            }}
+            QPushButton#SyncBtn:disabled {{
+                background-color: {pal.bg_surface};
+                border-color: {pal.border_subtle};
+                color: {pal.text_disabled};
+            }}
+            QPushButton#LinkBtn {{
                 background: transparent;
                 border: none;
-                color: #7a7a82;
+                color: {pal.text_dim};
                 font-size: 11px;
                 padding: 2px 4px;
-            }
-            QPushButton#LinkBtn:hover {
-                color: #ff6961;
-            }
-            QPushButton#LinkBtnAccent {
+            }}
+            QPushButton#LinkBtn:hover {{
+                color: {pal.danger};
+            }}
+            QPushButton#LinkBtnAccent {{
                 background: transparent;
                 border: none;
-                color: #0a84ff;
+                color: {pal.accent};
                 font-size: 10px;
                 font-weight: 500;
                 padding: 2px 4px;
-            }
-            QPushButton#LinkBtnAccent:hover {
-                color: #409cff;
-            }
-            QPushButton#LinkBtnAccent:disabled {
-                color: #484850;
-            }
-            QPushButton#PillBtn {
-                background-color: #2c2c30;
-                border: 1px solid #3c3c44;
+            }}
+            QPushButton#LinkBtnAccent:hover {{
+                color: {pal.accent_hover};
+            }}
+            QPushButton#LinkBtnAccent:disabled {{
+                color: {pal.text_disabled};
+            }}
+            QPushButton#PillBtn {{
+                background-color: {pal.bg_button};
+                border: 1px solid {pal.border_strong};
                 border-radius: 4px;
-                color: #e0e0e0;
+                color: {pal.text_secondary};
                 font-size: 10px;
                 font-weight: 500;
                 padding: 3px 8px;
-            }
-            QPushButton#PillBtn:hover {
-                background-color: #383840;
-                color: #ffffff;
-            }
-            QPushButton#IconButton {
+            }}
+            QPushButton#PillBtn:hover {{
+                background-color: {pal.bg_button_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#IconButton {{
                 background: transparent;
                 border: none;
                 border-radius: 4px;
                 padding: 3px;
-            }
-            QPushButton#IconButton:hover {
-                background-color: #2c2c30;
-            }
-            QListWidget {
+            }}
+            QPushButton#IconButton:hover {{
+                background-color: {pal.bg_hover};
+            }}
+            QListWidget {{
                 background: transparent;
                 border: none;
                 outline: none;
-            }
+            }}
         """)
+
+    def _init_ui(self) -> None:
+        self._apply_styles()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 12)

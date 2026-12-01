@@ -67,7 +67,7 @@ class MarkdownConfig:
 
 @dataclass
 class AppearanceConfig:
-    theme: str = "dark"  # "dark", "oled", "system"
+    theme: str = "system"  # "system", "light", "dark"
     folder_colors: Dict[str, str] = field(default_factory=dict)
     note_colors: Dict[str, str] = field(default_factory=dict)
 
@@ -161,7 +161,7 @@ class AppSettings:
 
         app_data = data.get("appearance", {})
         appearance = AppearanceConfig(
-            theme=str(app_data.get("theme", "dark")),
+            theme=str(app_data.get("theme", "system")),
             folder_colors=dict(app_data.get("folder_colors", {})),
             note_colors=dict(app_data.get("note_colors", {})),
         )

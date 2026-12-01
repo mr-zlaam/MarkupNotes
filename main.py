@@ -60,8 +60,15 @@ def main() -> None:
     if not app_icon.isNull():
         app.setWindowIcon(app_icon)
 
-    # Apply modern Apple Notes dark theme
-    apply_theme(app)
+    # Apply user-configured theme (defaults to Follow System)
+    from core.config import ConfigManager
+
+    startup_cfg = ConfigManager()
+    apply_theme(
+        app,
+        ui_scale=startup_cfg.settings.general.ui_scale,
+        theme=startup_cfg.settings.appearance.theme,
+    )
 
     # Inspect CLI arguments for passed files or directories (Exec=markup-notes %F)
     initial_path: Optional[Path] = None

@@ -88,7 +88,7 @@ def extract_portable_settings(settings: "AppSettings") -> Dict[str, Any]:
     general.pop("pinned_folders", None)
 
     appearance = {
-        "theme": data.get("appearance", {}).get("theme", "dark"),
+        "theme": data.get("appearance", {}).get("theme", "system"),
     }
 
     bak = dict(data.get("backup", {}))

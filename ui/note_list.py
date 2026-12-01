@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 
 from core.note import Note
 from ui.context_menu import ModernContextMenu
+from ui.theme import get_active_palette
 from ui.dialogs import ModernColorDialog
 from utils.paths import (
     classify_dropped_local_paths,
@@ -153,13 +154,14 @@ class NoteCardDelegate(QStyledItemDelegate):
 
         rect = option.rect.adjusted(4, 2, -4, -2)
 
+        pal = get_active_palette()
         # Draw card background
         if is_selected:
-            painter.setBrush(QColor("#2c2c2e"))
+            painter.setBrush(QColor(pal.bg_selected))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(rect, 6, 6)
         elif is_hover:
-            painter.setBrush(QColor("#252528"))
+            painter.setBrush(QColor(pal.bg_hover))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(rect, 6, 6)
 
@@ -204,10 +206,10 @@ class NoteCardDelegate(QStyledItemDelegate):
         title_font.setPointSize(max(8, int(round(10 * scale))))
         title_font.setBold(False)
         painter.setFont(title_font)
-        painter.setPen(QColor("#ffffff" if is_selected else "#ececec"))
+        painter.setPen(QColor(pal.text_primary if is_selected else pal.text_secondary))
 
         # Vector Markdown emblem
-        md_color = self.panel.get_note_color(str(note.path)) or "#8e8e93"
+        md_color = self.panel.get_note_color(str(note.path)) or pal.text_dim
         md_icon = create_markdown_icon(color=md_color, size=max(12, int(round(14 * scale))))
         md_x = rect.left() + text_left_offset
         md_y = rect.top() + int(round(11 * scale))
@@ -237,7 +239,7 @@ class NoteCardDelegate(QStyledItemDelegate):
         time_metrics = QFontMetrics(meta_font)
         time_width = time_metrics.horizontalAdvance(time_text)
 
-        painter.setPen(QColor("#9e9e9e"))
+        painter.setPen(QColor(pal.text_muted))
         meta_y = rect.top() + int(round(32 * scale))
         meta_h = max(14, int(round(18 * scale)))
         time_rect = QRect(rect.left() + text_left_offset, meta_y, time_width, meta_h)
@@ -248,7 +250,7 @@ class NoteCardDelegate(QStyledItemDelegate):
         snippet_width = max(0, rect.right() - snippet_x - 10)
         snippet_rect = QRect(snippet_x, meta_y, snippet_width, meta_h)
 
-        painter.setPen(QColor("#757575"))
+        painter.setPen(QColor(pal.text_dim))
         elided_snippet = time_metrics.elidedText(note.preview_snippet, Qt.TextElideMode.ElideRight, snippet_width)
         painter.drawText(snippet_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided_snippet)
 

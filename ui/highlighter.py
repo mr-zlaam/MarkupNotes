@@ -19,6 +19,7 @@ from utils.code_engine import (
     CodeRegion,
     find_code_regions,
 )
+from ui.theme import get_active_palette
 from utils.date_format import DATE_BADGE_PATTERN as DATE_PATTERN, parse_date_string
 from utils.image_engine import (
     ImageRegion,
@@ -124,6 +125,25 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         if hasattr(self, "hidden_format"):
             self.hidden_format.setFontLetterSpacing(round(-0.5 * self._ui_scale, 2))
 
+    def refresh_theme(self) -> None:
+        """Refresh syntax formatting colors from the currently active ThemePalette."""
+        pal = get_active_palette()
+        self.date_keyword_format.setForeground(QColor(pal.accent))
+        self.marker_format.setForeground(QColor(pal.md_syntax_marker))
+        self.inline_code_format.setForeground(QColor(pal.md_code_fg))
+        self.inline_code_format.setBackground(QColor(pal.md_code_bg))
+        self.code_block_format.setForeground(QColor(pal.md_code_fg))
+        self.code_block_format.setBackground(QColor(pal.code_card_bg))
+        self.table_pipe_format.setForeground(QColor(pal.accent))
+        self.quote_format.setForeground(QColor(pal.md_blockquote_fg))
+        self.quote_bar_format.setForeground(QColor(pal.accent))
+        self.hr_format.setForeground(QColor(pal.md_hr))
+        self.link_format.setForeground(QColor(pal.md_link))
+        self.list_marker_format.setForeground(QColor(pal.accent))
+        self.ordered_list_format.setForeground(QColor(pal.accent))
+        self.strike_format.setForeground(QColor(pal.md_checked_fg))
+        self.checked_task_format.setForeground(QColor(pal.md_checked_fg))
+
     def _init_formats(self) -> None:
         # Format used to collapse and hide markdown syntax markers on inactive lines
         self.hidden_format = QTextCharFormat()
@@ -225,14 +245,6 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.checkbox_x_format.setFontLetterSpacingType(QFont.SpacingType.AbsoluteSpacing)
         self._update_checkbox_x_format()
 
-    def _update_checkbox_x_format(self) -> None:
-        """Align the horizontal advance of '- [x] ' with '- [ ] ' to prevent layout shift."""
-        doc = self.document()
-        font = doc.defaultFont() if doc is not None else QFont("Cantarell", 16)
-        fm = QFontMetricsF(font)
-        diff = max(0.0, fm.horizontalAdvance("x") - fm.horizontalAdvance(" "))
-        self.checkbox_x_format.setFontLetterSpacing(-diff)
-
         # Strikethrough (~~strike~~)
         self.strike_format = QTextCharFormat()
         self.strike_format.setFontStrikeOut(True)
@@ -241,7 +253,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         # Checked task format (dimmed text, no strikethrough line)
         self.checked_task_format = QTextCharFormat()
         self.checked_task_format.setFontStrikeOut(False)
-        self.checked_task_format.setForeground(QColor("#787880"))
+        self.checked_task_format.setForeground(QColor(get_active_palette().md_checked_fg))
 
         # HTML <u>
         self.u_format = QTextCharFormat()
@@ -260,6 +272,16 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.kbd_format.setBackground(QColor("#2c2c34"))
         self.kbd_format.setForeground(QColor("#f5f5f7"))
         self.kbd_format.setFontWeight(QFont.Weight.DemiBold)
+
+        self.refresh_theme()
+
+    def _update_checkbox_x_format(self) -> None:
+        """Align the horizontal advance of '- [x] ' with '- [ ] ' to prevent layout shift."""
+        doc = self.document()
+        font = doc.defaultFont() if doc is not None else QFont("Cantarell", 16)
+        fm = QFontMetricsF(font)
+        diff = max(0.0, fm.horizontalAdvance("x") - fm.horizontalAdvance(" "))
+        self.checkbox_x_format.setFontLetterSpacing(-diff)
 
     def refresh_regions(self) -> Set[int]:
         """Re-scan document for tables, math, mermaid, code, date, and video regions using fast pre-checks."""

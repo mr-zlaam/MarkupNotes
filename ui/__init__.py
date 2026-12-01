@@ -10,10 +10,12 @@ from ui.sidebar import FolderSidebar
 from ui.slash_menu import SlashCommandPalette
 from ui.theme import (
     DARK_PALETTE,
+    LIGHT_PALETTE,
     PALETTES,
     ThemePalette,
     apply_theme,
     build_theme_qss,
+    detect_system_theme,
     get_active_palette,
     get_tooltip_qss,
     set_active_theme,
@@ -22,6 +24,7 @@ from ui.theme import (
 __all__ = [
     "DARK_PALETTE",
     "EditorPanel",
+    "LIGHT_PALETTE",
     "MainWindow",
     "MarkdownEditor",
     "MarkdownHighlighter",
@@ -35,6 +38,7 @@ __all__ = [
     "ThemePalette",
     "apply_theme",
     "build_theme_qss",
+    "detect_system_theme",
     "get_active_palette",
     "get_tooltip_qss",
     "set_active_theme",

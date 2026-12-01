@@ -415,7 +415,7 @@ def capture_blurred_backdrop(
     widget,
     *,
     radius: float = 24.0,
-    scrim_alpha: int = 185,
+    scrim_alpha: Optional[int] = None,
 ) -> Optional[QPixmap]:
     """Capture a widget snapshot and return a fast downscaled blurred frosted-glass backdrop."""
     if widget is None or widget.width() <= 0 or widget.height() <= 0:
@@ -424,10 +424,15 @@ def capture_blurred_backdrop(
     if pm.isNull():
         return None
     blurred = blur_pixmap(pm, radius=radius, downscale=4)
-    if scrim_alpha > 0:
+    from ui.theme import get_active_palette
+
+    pal = get_active_palette()
+    alpha = pal.scrim_alpha if scrim_alpha is None else scrim_alpha
+    if alpha > 0:
+        r, g, b = pal.scrim_rgb
         painter = QPainter(blurred)
         try:
-            painter.fillRect(blurred.rect(), QColor(10, 10, 14, scrim_alpha))
+            painter.fillRect(blurred.rect(), QColor(r, g, b, alpha))
         finally:
             painter.end()
     return blurred

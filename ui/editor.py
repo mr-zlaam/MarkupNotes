@@ -64,6 +64,7 @@ from ui.image_lightbox import ImageLightboxOverlay
 from ui.selection_toolbar import SelectionFormatToolbar
 from ui.slash_menu import SlashCommand, SlashCommandPalette
 from ui.tab_bar import EditorTabBar
+from ui.theme import get_active_palette
 from utils.date_card import render_date_card
 from utils.exporter import export_note_to_html, export_note_to_pdf
 from utils.image_engine import (
@@ -5642,31 +5643,35 @@ class EditorPanel(QWidget):
             scaled_title_pt = max(16, int(round(26 * ui_scale)))
             h_pad = getattr(config.editor, "horizontal_padding", 36)
             scaled_h_pad = max(8, int(round(h_pad * ui_scale)))
+            pal = get_active_palette()
             self.title_edit.setStyleSheet(f"""
                 QLineEdit#NoteTitleEdit {{
                     background-color: transparent;
                     border: none;
-                    color: #ffffff;
+                    color: {pal.text_primary};
                     font-size: {scaled_title_pt}px;
                     font-weight: 700;
                     padding: 10px {scaled_h_pad}px 4px {scaled_h_pad}px;
-                    selection-background-color: #0a84ff;
+                    selection-background-color: {pal.accent};
                 }}
                 QLineEdit#NoteTitleEdit:focus {{
                     border: none;
                     background-color: transparent;
                 }}
                 QLineEdit#NoteTitleEdit:disabled {{
-                    color: #555555;
+                    color: {pal.text_disabled};
                 }}
             """)
             self.editor._horizontal_padding = scaled_h_pad
             self.editor._refresh_editor_style()
 
         # Scale status/metadata labels proportionally
+        pal = get_active_palette()
         scaled_meta_pt = max(8, int(round(11 * ui_scale)))
-        self.meta_label.setStyleSheet(f"color: #7a7a7a; font-size: {scaled_meta_pt}px;")
-        self.word_count_label.setStyleSheet(f"color: #7a7a7a; font-size: {scaled_meta_pt}px; padding-right: 6px;")
+        self.meta_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px;")
+        self.word_count_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px; padding-right: 6px;")
+        if hasattr(self, "tab_bar"):
+            self.tab_bar._apply_styles()
 
         self.editor.highlighter.ui_scale = ui_scale
 
@@ -5682,3 +5687,10 @@ class EditorPanel(QWidget):
         self.editor.viewport().update()
         if hasattr(config, "editor"):
             self.zoom_changed.emit(scaled_font_size)
+
+    def refresh_theme(self, config: Any, ui_scale: float = 1.0) -> None:
+        """Re-apply theme colors to the editor, tab bar, and highlighter."""
+        self.apply_config(config, ui_scale=ui_scale)
+        self.editor.highlighter.refresh_theme()
+        self.editor.highlighter.rehighlight()
+        self.editor.viewport().update()

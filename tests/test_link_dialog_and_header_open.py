@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import QApplication, QDialog
 
 from ui.dialogs import ModernLinkDialog
 from ui.editor import EditorPanel, MarkdownEditor
+from ui.theme import get_active_palette
 from utils.icons import create_link_icon, create_open_file_icon
 
 
@@ -170,7 +171,7 @@ class TestLinkDialogAndHeaderOpen(unittest.TestCase):
         f = link_formats[0]
         formatted_text = text[f.start : f.start + f.length]
         self.assertEqual(formatted_text, "https://example.com/test")
-        self.assertEqual(f.format.foreground().color().name(), "#0a84ff")
+        self.assertEqual(f.format.foreground().color().name(), get_active_palette().md_link)
         self.assertTrue(f.format.fontUnderline())
 
         # Test link offset detection (period at offset 31 should not be part of the link)
@@ -213,7 +214,7 @@ class TestLinkDialogAndHeaderOpen(unittest.TestCase):
 
         f = link_formats[0]
         self.assertEqual(text[f.start : f.start + f.length], "https://autolink.org")
-        self.assertEqual(f.format.foreground().color().name(), "#0a84ff")
+        self.assertEqual(f.format.foreground().color().name(), get_active_palette().md_link)
         editor.deleteLater()
 
     def test_ctrl_enter_does_not_open_link_and_inserts_line_below_or_above(self) -> None:

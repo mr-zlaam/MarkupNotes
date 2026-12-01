@@ -199,16 +199,135 @@ DARK_PALETTE = ThemePalette(
     date_card_fg="#d4d4dc",
 )
 
+LIGHT_PALETTE = ThemePalette(
+    name="light",
+    is_dark=False,
+    # Core surfaces
+    bg_window="#ffffff",
+    bg_sidebar="#f2f2f7",
+    bg_notes_list="#f7f7fa",
+    bg_editor="#ffffff",
+    bg_card="#ffffff",
+    bg_surface="#ececf1",
+    bg_input="#ffffff",
+    bg_input_focus="#ffffff",
+    bg_hover="#e9e9ef",
+    bg_selected="#e2e8f5",
+    bg_tab_bar="#f2f2f7",
+    bg_tab_hover="#e7e7ee",
+    bg_popup="#ffffff",
+    bg_button="#e8e8ee",
+    bg_button_hover="#dcdce4",
+    bg_button_pressed="#d0d0da",
+    bg_tooltip="#f8f8fb",
+    bg_scrollbar="#c7c7d1",
+    bg_scrollbar_hover="#9f9fad",
+    # Borders & dividers
+    border_subtle="#e8e8ee",
+    border_default="#dcdce4",
+    border_strong="#c8c8d2",
+    border_tooltip="#d4d4de",
+    # Text hierarchy
+    text_primary="#1c1c1e",
+    text_editor="#1c1c1e",
+    text_secondary="#2c2c30",
+    text_muted="#585862",
+    text_dim="#6e6e78",
+    text_disabled="#a0a0aa",
+    text_on_accent="#ffffff",
+    # Brand & selection
+    accent="#0a84ff",
+    accent_hover="#0070e0",
+    accent_soft_bg="#dbeafe",
+    accent_soft_border="#bfdbfe",
+    selection_bg="#b3d7ff",
+    selection_fg="#111827",
+    # Semantic status
+    success="#1f9d47",
+    success_bg="#dcfce7",
+    warning="#b7791f",
+    warning_bg="#fef3c7",
+    danger="#dc2626",
+    danger_bg="#fee2e2",
+    danger_hover="#b91c1c",
+    # Backdrop & overlay scrim
+    scrim_rgb=(240, 242, 246),
+    scrim_alpha=175,
+    # Editor Markdown syntax
+    md_syntax_marker="#8e8e98",
+    md_heading="#111827",
+    md_bold="#111827",
+    md_italic="#374151",
+    md_code_fg="#b91c1c",
+    md_code_bg="#f1f3f6",
+    md_blockquote_fg="#4b5563",
+    md_blockquote_bar="#cbd5e1",
+    md_link="#0066cc",
+    md_hr="#d4d4de",
+    md_checked_fg="#9ca3af",
+    md_checkbox_border="#9ca3af",
+    md_bullet="#6e6e78",
+    # Embedded rich cards
+    code_card_bg="#f6f7f9",
+    code_card_header_bg="#eceef2",
+    code_card_border="#dcdfe6",
+    code_card_gutter_bg="#f0f2f5",
+    code_card_gutter_fg="#8c93a0",
+    code_card_text="#1f2328",
+    table_header_bg="#f0f2f6",
+    table_row_bg="#ffffff",
+    table_alt_row_bg="#f8f9fb",
+    table_border="#dcdce4",
+    math_fg="#1c1c1e",
+    math_bg="#f6f7f9",
+    math_border="#dcdfe6",
+    mermaid_node_bg="#f4f6fa",
+    mermaid_node_border="#94a3b8",
+    mermaid_text="#1e293b",
+    mermaid_edge="#64748b",
+    date_card_bg="#f2f4f8",
+    date_card_border="#d0d7e2",
+    date_card_fg="#334155",
+)
+
 PALETTES: Dict[str, ThemePalette] = {
     "dark": DARK_PALETTE,
+    "light": LIGHT_PALETTE,
 }
 
 _ACTIVE_PALETTE: ThemePalette = DARK_PALETTE
 
 
-def resolve_palette(theme_name: str = "dark") -> ThemePalette:
-    """Resolve a theme name into a registered ThemePalette (defaults to DARK_PALETTE)."""
-    key = (theme_name or "dark").strip().lower()
+def detect_system_theme(app=None) -> str:
+    """Detect whether the host desktop environment prefers 'dark' or 'light' mode."""
+    try:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QGuiApplication, QPalette
+
+        gui_app = app or QGuiApplication.instance()
+        if gui_app is not None and hasattr(gui_app, "styleHints"):
+            hints = gui_app.styleHints()
+            if hints is not None and hasattr(hints, "colorScheme"):
+                scheme = hints.colorScheme()
+                if scheme == Qt.ColorScheme.Dark:
+                    return "dark"
+                if scheme == Qt.ColorScheme.Light:
+                    return "light"
+
+        if gui_app is not None and hasattr(gui_app, "palette"):
+            win_color = gui_app.palette().color(QPalette.ColorRole.Window)
+            if win_color.isValid():
+                return "dark" if win_color.lightness() < 128 else "light"
+    except Exception:
+        pass
+    return "dark"
+
+
+def resolve_palette(theme_name: str = "system", app=None) -> ThemePalette:
+    """Resolve 'system', 'light', or 'dark' into a registered ThemePalette."""
+    key = (theme_name or "system").strip().lower()
+    if key in ("system", "auto", ""):
+        key = detect_system_theme(app)
     return PALETTES.get(key, DARK_PALETTE)
 
 
@@ -217,10 +336,10 @@ def get_active_palette() -> ThemePalette:
     return _ACTIVE_PALETTE
 
 
-def set_active_theme(theme_name: str = "dark") -> ThemePalette:
+def set_active_theme(theme_name: str = "system", app=None) -> ThemePalette:
     """Set and return the active application ThemePalette."""
     global _ACTIVE_PALETTE
-    _ACTIVE_PALETTE = resolve_palette(theme_name)
+    _ACTIVE_PALETTE = resolve_palette(theme_name, app=app)
     return _ACTIVE_PALETTE
 
 
@@ -373,6 +492,7 @@ QLineEdit#SearchBar:focus {{
 QTextEdit#MarkdownEditor, QPlainTextEdit#MarkdownEditor {{
     background-color: {p.bg_editor};
     color: {p.text_editor};
+    font-size: 16pt;
     border: none;
     selection-background-color: {p.selection_bg};
     selection-color: {p.selection_fg};
@@ -559,14 +679,14 @@ DARK_THEME_QSS = build_theme_qss(DARK_PALETTE)
 TOOLTIP_QSS = get_tooltip_qss(DARK_PALETTE)
 
 
-def apply_theme(app, ui_scale: float = 1.0, theme: str = "dark") -> ThemePalette:
+def apply_theme(app, ui_scale: float = 1.0, theme: str = "system") -> ThemePalette:
     """Apply the application-wide palette styling and ensure assets with optional UI scaling."""
     from PyQt6.QtGui import QColor, QPalette
     from PyQt6.QtWidgets import QStyleFactory, QToolTip
     from utils.cursors import install_global_button_cursor_filter
     from utils.icons import ensure_chevron_assets
 
-    palette = set_active_theme(theme)
+    palette = set_active_theme(theme, app=app)
     if app is None:
         return palette
 
@@ -620,5 +740,6 @@ def apply_theme(app, ui_scale: float = 1.0, theme: str = "dark") -> ThemePalette
         themed_qss = themed_qss.replace("CHEVRON_RIGHT_URL", "assets/chevron_right.png").replace(
             "CHEVRON_DOWN_URL", "assets/chevron_down.png"
         )
-    app.setStyleSheet(themed_qss)
+    if app.styleSheet() != themed_qss:
+        app.setStyleSheet(themed_qss)
     return palette
