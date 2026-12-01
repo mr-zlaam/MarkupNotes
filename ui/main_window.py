@@ -90,6 +90,7 @@ class MainWindow(QMainWindow):
         self._file_undo_stack = FileOperationUndoStack()
         self._clipboard_item: Optional[tuple[str, str, Path]] = None
         self._active_modal_overlay: Optional[QWidget] = None
+        self._settings_dialog: Optional[QWidget] = None
         self._is_initializing: bool = False
 
         # File system watcher for external edits
@@ -402,12 +403,15 @@ class MainWindow(QMainWindow):
         self._pending_chord = None
         self._chord_timer.stop()
 
+    _KEY_EVENT_TYPES = (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride)
+
     def eventFilter(self, watched, event) -> bool:
         """Handle app-wide Ctrl+Tab / Ctrl+Shift+Tab cycling and Ctrl+K, Ctrl+W close-all-tabs chord."""
         ev_type = event.type()
+        if ev_type not in self._KEY_EVENT_TYPES:
+            return False
         if (
-            ev_type in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride)
-            and QApplication.activeModalWidget() is None
+            QApplication.activeModalWidget() is None
             and not (self._active_search_overlay is not None and self._active_search_overlay.isVisible())
             and isinstance(watched, QWidget)
             and (watched is self or self.isAncestorOf(watched))
@@ -684,16 +688,24 @@ class MainWindow(QMainWindow):
             dlg.deleteLater()
 
     def _show_settings_dialog(self) -> None:
-        """Open the dedicated modern settings dialog overlay."""
-        from ui.settings_dialog import ModernSettingsDialog
-        dlg = ModernSettingsDialog(self.config_manager, parent=self)
+        """Open the dedicated modern settings dialog overlay (cached for instant reopen)."""
+        if self._settings_dialog is None:
+            from ui.settings_dialog import ModernSettingsDialog
+
+            dlg = ModernSettingsDialog(self.config_manager, parent=self)
+            dlg.settings_updated.connect(self._on_settings_updated)
+            self._settings_dialog = dlg
+        else:
+            dlg = self._settings_dialog
+            if hasattr(dlg, "prepare_for_reopen"):
+                dlg.prepare_for_reopen()
+
         self._active_modal_overlay = dlg
-        dlg.settings_updated.connect(self._on_settings_updated)
         try:
             dlg.exec()
         finally:
             self._active_modal_overlay = None
-            dlg.deleteLater()
+            self.editor.editor.setFocus()
 
     def _get_sort_order(self) -> str:
         """Return the normalized active sort order from configuration."""

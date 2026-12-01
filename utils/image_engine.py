@@ -371,31 +371,66 @@ def load_full_image(
     return img
 
 
-def blur_pixmap(pixmap: QPixmap, radius: float = 18.0) -> QPixmap:
-    """Return a smoothly blurred copy of a QPixmap using QGraphicsBlurEffect."""
+def blur_pixmap(pixmap: QPixmap, radius: float = 18.0, downscale: int = 4) -> QPixmap:
+    """Return a smoothly blurred copy of a QPixmap using fast downscaled QGraphicsBlurEffect."""
     if pixmap.isNull() or pixmap.width() <= 0 or pixmap.height() <= 0:
         return pixmap
 
+    factor = max(1, int(downscale))
+    if factor > 1 and pixmap.width() >= factor * 8 and pixmap.height() >= factor * 8:
+        work_pm = pixmap.scaled(
+            max(1, pixmap.width() // factor),
+            max(1, pixmap.height() // factor),
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.FastTransformation,
+        )
+        eff_radius = max(1.0, radius / float(factor))
+    else:
+        work_pm = pixmap
+        eff_radius = radius
+
     scene = QGraphicsScene()
-    item = QGraphicsPixmapItem(pixmap)
+    item = QGraphicsPixmapItem(work_pm)
     effect = QGraphicsBlurEffect()
-    effect.setBlurRadius(radius)
+    effect.setBlurRadius(eff_radius)
     effect.setBlurHints(QGraphicsBlurEffect.BlurHint.PerformanceHint)
     item.setGraphicsEffect(effect)
     scene.addItem(item)
 
-    result = QPixmap(pixmap.size())
+    result = QPixmap(work_pm.size())
     result.fill(Qt.GlobalColor.transparent)
     painter = QPainter(result)
     try:
         scene.render(
             painter,
-            QRectF(0.0, 0.0, float(pixmap.width()), float(pixmap.height())),
-            QRectF(0.0, 0.0, float(pixmap.width()), float(pixmap.height())),
+            QRectF(0.0, 0.0, float(work_pm.width()), float(work_pm.height())),
+            QRectF(0.0, 0.0, float(work_pm.width()), float(work_pm.height())),
         )
     finally:
         painter.end()
     return result
+
+
+def capture_blurred_backdrop(
+    widget,
+    *,
+    radius: float = 24.0,
+    scrim_alpha: int = 185,
+) -> Optional[QPixmap]:
+    """Capture a widget snapshot and return a fast downscaled blurred frosted-glass backdrop."""
+    if widget is None or widget.width() <= 0 or widget.height() <= 0:
+        return None
+    pm = widget.grab()
+    if pm.isNull():
+        return None
+    blurred = blur_pixmap(pm, radius=radius, downscale=4)
+    if scrim_alpha > 0:
+        painter = QPainter(blurred)
+        try:
+            painter.fillRect(blurred.rect(), QColor(10, 10, 14, scrim_alpha))
+        finally:
+            painter.end()
+    return blurred
 
 
 def extract_local_image_refs(markdown_text: str) -> Set[str]:

@@ -246,6 +246,56 @@ class TestSettingsDialog(unittest.TestCase):
         dialog.mousePressEvent(click_event)
         dialog.close()
 
+    def test_settings_overlay_inside_main_window_closes_on_escape(self) -> None:
+        """Verify pressing Escape reliably dismisses Settings overlay hosted inside MainWindow."""
+        from PyQt6.QtTest import QTest
+        from core.storage import StorageManager
+        from ui.main_window import MainWindow
+
+        notes_dir = Path(self.temp_dir.name) / "notes"
+        notes_dir.mkdir(parents=True, exist_ok=True)
+        win = MainWindow(
+            storage_manager=StorageManager(notes_dir),
+            config_manager=self.config_manager,
+        )
+        app_inst = QApplication.instance()
+        win.resize(1100, 700)
+        win.show()
+        app_inst.processEvents()
+        try:
+            dlg = ModernSettingsDialog(self.config_manager, parent=win)
+            win._active_modal_overlay = dlg
+            dlg.show()
+            app_inst.processEvents()
+            self.assertTrue(dlg.isVisible())
+            # No conflicting duplicate Esc QShortcut when hosted inside MainWindow
+            self.assertIsNone(dlg._esc_shortcut)
+
+            # Pressing Escape from search_edit dismisses the overlay cleanly
+            dlg.search_edit.setFocus()
+            QTest.keyClick(dlg.search_edit, Qt.Key.Key_Escape)
+            app_inst.processEvents()
+            self.assertFalse(dlg.isVisible())
+
+            # Re-open and press Escape from a non-text widget (nav sidebar) -> also dismisses
+            dlg2 = ModernSettingsDialog(self.config_manager, parent=win)
+            win._active_modal_overlay = dlg2
+            dlg2.show()
+            app_inst.processEvents()
+            self.assertTrue(dlg2.isVisible())
+            dlg2.setFocus()
+            QTest.keyClick(dlg2, Qt.Key.Key_Escape)
+            app_inst.processEvents()
+            self.assertFalse(dlg2.isVisible())
+
+            dlg.deleteLater()
+            dlg2.deleteLater()
+        finally:
+            win._active_modal_overlay = None
+            win.close()
+            win.deleteLater()
+            app_inst.processEvents()
+
     def test_reveal_notes_and_open_config_do_not_crash(self) -> None:
         """Verify reveal notes folder and open config methods execute without type errors."""
         dialog = ModernSettingsDialog(self.config_manager)

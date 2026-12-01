@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from utils.icons import create_badge_pixmap, create_close_icon, create_keyboard_icon, create_search_icon
+from utils.image_engine import capture_blurred_backdrop
 from ui.theme import TOOLTIP_QSS
 
 
@@ -215,9 +216,12 @@ class ModernShortcutsDialog(QDialog):
             {TOOLTIP_QSS}
         """)
 
-        self._esc_shortcut = QShortcut(QKeySequence("Esc"), self)
-        self._esc_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        self._esc_shortcut.activated.connect(self.reject)
+        if self.parent_win is None:
+            self._esc_shortcut = QShortcut(QKeySequence("Esc"), self)
+            self._esc_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            self._esc_shortcut.activated.connect(self.reject)
+        else:
+            self._esc_shortcut = None
 
         self._shortcut_rows: List[Tuple[ShortcutRow, QWidget]] = []
         self._group_widgets: List[Tuple[QWidget, List[ShortcutRow]]] = []
@@ -225,36 +229,18 @@ class ModernShortcutsDialog(QDialog):
         self._init_ui()
 
     def _capture_blurred_backdrop(self) -> None:
-        """Capture the parent window contents and render a Gaussian blurred frosted glass backdrop."""
+        """Capture the parent window contents and render a fast downscaled blurred backdrop."""
         if not self.parent_win:
             return
-        try:
-            pm = self.parent_win.grab()
-            if pm.isNull():
-                return
-            scene = QGraphicsScene()
-            item = QGraphicsPixmapItem(pm)
-            blur = QGraphicsBlurEffect()
-            blur.setBlurRadius(24)
-            item.setGraphicsEffect(blur)
-            scene.addItem(item)
-            self._blurred_pm = QPixmap(pm.size())
-            self._blurred_pm.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(self._blurred_pm)
-            w = float(pm.width())
-            h = float(pm.height())
-            scene.render(painter, QRectF(0.0, 0.0, w, h), QRectF(0.0, 0.0, w, h))
-            painter.fillRect(self._blurred_pm.rect(), QColor(10, 10, 14, 185))
-            painter.end()
-        except Exception:
-            self._blurred_pm = None
+        self._blurred_pm = capture_blurred_backdrop(self.parent_win, radius=24.0, scrim_alpha=185)
 
     def showEvent(self, event: QEvent) -> None:
-        """Synchronize geometry with parent window, capture backdrop, and focus search on open."""
+        """Synchronize geometry with parent window, capture backdrop once if missing, and focus search."""
         if self.parent_win:
             self.setGeometry(self.parent_win.rect())
             self._update_card_geometry()
-            self._capture_blurred_backdrop()
+            if self._blurred_pm is None:
+                self._capture_blurred_backdrop()
         super().showEvent(event)
         self.raise_()
         self.activateWindow()
@@ -293,8 +279,14 @@ class ModernShortcutsDialog(QDialog):
                 self._update_card_geometry()
                 self.update()
                 return False
-            # Block and absorb all parent window shortcuts and input while shortcuts cheatsheet is open
-            if event.type() in (QEvent.Type.Shortcut, QEvent.Type.ShortcutOverride):
+            # Allow Escape shortcut to dismiss cleanly; absorb all other parent window shortcuts
+            if event.type() == QEvent.Type.Shortcut:
+                if hasattr(event, "key") and event.key() == QKeySequence(Qt.Key.Key_Escape):
+                    self.reject()
+                return True
+            if event.type() == QEvent.Type.ShortcutOverride:
+                if hasattr(event, "key") and event.key() == Qt.Key.Key_Escape:
+                    return False
                 return True
             if event.type() == QEvent.Type.KeyPress:
                 key_event: QKeyEvent = event  # type: ignore
@@ -322,12 +314,19 @@ class ModernShortcutsDialog(QDialog):
             self.card.setFixedSize(w, h)
 
     def paintEvent(self, event) -> None:
-        """Paint blurred backdrop or dark translucent scrim."""
+        """Paint blurred backdrop and lightweight card drop shadow."""
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         if self._blurred_pm is not None:
-            painter.drawPixmap(0, 0, self.width(), self.height(), self._blurred_pm)
+            painter.drawPixmap(self.rect(), self._blurred_pm)
         elif self.parent_win:
             painter.fillRect(self.rect(), QColor(10, 10, 14, 190))
+        if hasattr(self, "card"):
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 95))
+            shadow_r = QRectF(self.card.geometry()).adjusted(-4.0, 2.0, 4.0, 10.0)
+            painter.drawRoundedRect(shadow_r, 16.0, 16.0)
         painter.end()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -356,14 +355,6 @@ class ModernShortcutsDialog(QDialog):
             }}
             {TOOLTIP_QSS}
         """)
-
-        # Drop shadow for visual elevation
-        shadow = QGraphicsDropShadowEffect(self.card)
-        shadow.setBlurRadius(36)
-        shadow.setColor(QColor(0, 0, 0, 190))
-        shadow.setOffset(0, 8)
-        self.card.setGraphicsEffect(shadow)
-
         outer_layout.addWidget(self.card)
 
         card_layout = QVBoxLayout(self.card)
