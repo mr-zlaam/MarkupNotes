@@ -175,6 +175,49 @@ class TestGitBackupAndPanel(unittest.TestCase):
         self.assertEqual(len(closed), 1)
         panel.deleteLater()
 
+    def test_backup_panel_hides_non_markdown_files_while_git_still_tracks_them(self) -> None:
+        """Non-Markdown files like .markup-notes/settings.json and images are hidden from UI but synced by Git."""
+        if not self.git_manager.is_git_installed():
+            self.skipTest("Git CLI is not installed on this test environment.")
+
+        self.git_manager.init_repo()
+
+        # Create non-Markdown files (.markup-notes/settings.json, customizations.json, pasted image)
+        meta_dir = self.notes_dir / ".markup-notes"
+        meta_dir.mkdir(parents=True, exist_ok=True)
+        (meta_dir / "settings.json").write_text('{"editor": {"font_size": 14}}\n', encoding="utf-8")
+        (meta_dir / "customizations.json").write_text('{"folder_colors": {}}\n', encoding="utf-8")
+        img_dir = self.notes_dir / "images"
+        img_dir.mkdir(parents=True, exist_ok=True)
+        (img_dir / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+        panel = BackupPanel(storage_manager=self.storage)
+        emitted_counts: list[int] = []
+        panel.changes_updated.connect(emitted_counts.append)
+        panel.refresh_status()
+
+        # Git sees the files underneath, but the UI reports 0 visible note changes
+        raw_status = self.git_manager.get_status()
+        self.assertGreater(raw_status.total_changes, 0)
+        self.assertEqual(panel.changes_badge.text(), "0")
+        self.assertEqual(emitted_counts[-1], 0)
+        self.assertFalse(panel.btn_backup_all.isEnabled())
+
+        # Adding an actual Markdown note shows ONLY that Markdown note (count = 1)
+        (self.notes_dir / "VisibleNote.md").write_text("# Hello\n", encoding="utf-8")
+        panel.refresh_status()
+        self.assertEqual(panel.changes_badge.text(), "1")
+        self.assertEqual(emitted_counts[-1], 1)
+        self.assertTrue(panel.btn_backup_all.isEnabled())
+        self.assertEqual(panel.changes_list.count(), 1)
+        self.assertEqual(panel.changes_list.item(0).text(), "VisibleNote.md")
+
+        # Committing stages & tracks everything behind the scenes (including settings.json and shot.png)
+        ok, _ = self.git_manager.stage_and_commit("Backup all")
+        self.assertTrue(ok)
+        self.assertTrue(self.git_manager.get_status().is_clean)
+        panel.deleteLater()
+
     def test_diff_dialog_formatting(self) -> None:
         """Verify ModernDiffDialog renders diff text with html highlight styling."""
         raw_diff = "--- a/note.md\n+++ b/note.md\n@@ -1,1 +1,1 @@\n-Old Line\n+New Line\n Unchanged"

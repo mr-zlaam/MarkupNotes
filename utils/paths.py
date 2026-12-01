@@ -160,6 +160,18 @@ def folder_contains_pinned_items(
 
 SUPPORTED_DROP_MARKDOWN_EXTENSIONS = frozenset({".md", ".markdown", ".mdown", ".mkd", ".txt"})
 SUPPORTED_DROP_IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg"})
+MARKDOWN_NOTE_EXTENSIONS = frozenset({".md", ".markdown", ".mdown", ".mkd"})
+
+
+def is_markdown_note_path(path_str: str) -> bool:
+    """Return True if a vault-relative file path is a visible Markdown note (excluding hidden/non-Markdown files)."""
+    norm = path_str.replace("\\", "/").strip()
+    if not norm:
+        return False
+    parts = norm.split("/")
+    if any(part.startswith(".") for part in parts):
+        return False
+    return Path(norm).suffix.lower() in MARKDOWN_NOTE_EXTENSIONS
 
 
 def classify_dropped_local_paths(paths: Iterable[Path]) -> tuple[List[Path], List[Path]]:

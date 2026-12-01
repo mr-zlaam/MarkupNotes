@@ -37,6 +37,7 @@ from utils.icons import (
     create_markdown_icon,
     create_sync_icon,
 )
+from utils.paths import is_markdown_note_path
 
 
 class ToggleSwitch(QCheckBox):
@@ -569,11 +570,20 @@ class BackupPanel(QWidget):
             self.account_action_btn.setText("Disconnect")
             self.account_action_btn.setStyleSheet("color: #7a7a82; font-size: 10px; background: transparent; border: none;")
 
-        # 2. Update Changes List
+        # 2. Update Changes List (visually show only Markdown notes; non-Markdown files sync behind the scenes)
         status: GitStatus = self.git_manager.get_status()
         self.changes_list.clear()
 
-        total = status.total_changes
+        visible_modified = [p for p in status.modified if is_markdown_note_path(p)]
+        visible_added = [p for p in status.added if is_markdown_note_path(p)]
+        visible_untracked = [p for p in status.untracked if is_markdown_note_path(p)]
+        visible_deleted = [p for p in status.deleted if is_markdown_note_path(p)]
+        total = (
+            len(visible_modified)
+            + len(visible_added)
+            + len(visible_untracked)
+            + len(visible_deleted)
+        )
         self.changes_badge.setText(str(total))
         self.btn_backup_all.setEnabled(total > 0)
         self.changes_updated.emit(total)
@@ -585,13 +595,13 @@ class BackupPanel(QWidget):
             item.setForeground(QColor("#7a7a82"))
             self.changes_list.addItem(item)
         else:
-            for p in status.modified:
+            for p in visible_modified:
                 self._add_change_item(p, "Edited")
-            for p in status.added:
+            for p in visible_added:
                 self._add_change_item(p, "New")
-            for p in status.untracked:
+            for p in visible_untracked:
                 self._add_change_item(p, "New")
-            for p in status.deleted:
+            for p in visible_deleted:
                 self._add_change_item(p, "Deleted")
 
         # 3. Update Sync Status text & dot
