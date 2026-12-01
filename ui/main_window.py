@@ -180,6 +180,7 @@ class MainWindow(QMainWindow):
 
         # Multi-key shortcut chord state (e.g. Ctrl+K, Ctrl+W to close all tabs)
         self._pending_chord: Optional[str] = None
+        self._active_search_overlay: Optional[QWidget] = None
         self._chord_timer = QTimer(self)
         self._chord_timer.setSingleShot(True)
         self._chord_timer.setInterval(1200)
@@ -407,6 +408,7 @@ class MainWindow(QMainWindow):
         if (
             ev_type in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride)
             and QApplication.activeModalWidget() is None
+            and not (self._active_search_overlay is not None and self._active_search_overlay.isVisible())
             and isinstance(watched, QWidget)
             and (watched is self or self.isAncestorOf(watched))
         ):
@@ -524,8 +526,24 @@ class MainWindow(QMainWindow):
         """Cycle backward to the previous open tab (Ctrl+Shift+Tab)."""
         self.editor.tab_bar.cycle_tab(-1)
 
+    def _dismiss_active_search_overlay(self) -> None:
+        """Close any currently open in-window search or quick-open overlay."""
+        if self._active_search_overlay is not None:
+            overlay = self._active_search_overlay
+            self._active_search_overlay = None
+            if hasattr(overlay, "dismiss"):
+                overlay.dismiss()
+            else:
+                overlay.hide()
+                overlay.deleteLater()
+
+    def _on_search_overlay_closed(self, overlay: QWidget) -> None:
+        if self._active_search_overlay is overlay:
+            self._active_search_overlay = None
+
     def _on_quick_open(self) -> None:
-        """Open VS Code-style Ctrl+P Quick Open fuzzy file search palette."""
+        """Open VS Code-style Ctrl+P Quick Open in-window fuzzy file search overlay."""
+        self._dismiss_active_search_overlay()
         open_tabs = set(self.editor.tab_bar.all_paths())
         dlg = QuickOpenDialog(
             self.storage.root_dir,
@@ -533,9 +551,9 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         dlg.file_selected.connect(self._on_quick_open_file_selected)
-        dlg.search_input.setFocus()
-        dlg.exec()
-        dlg.deleteLater()
+        dlg.closed.connect(lambda o=dlg: self._on_search_overlay_closed(o))
+        self._active_search_overlay = dlg
+        dlg.open_overlay()
 
     def _on_quick_open_file_selected(self, path: Path) -> None:
         """Open or focus the note chosen in Ctrl+P Quick Open."""
@@ -547,18 +565,20 @@ class MainWindow(QMainWindow):
             self.editor.editor.setFocus()
 
     def _on_global_search(self, replace_mode: bool = False) -> None:
-        """Open the floating global full-text vault search/replace modal (Ctrl+Shift+F / Ctrl+Shift+H)."""
+        """Open the in-window global full-text vault search/replace overlay (Ctrl+Shift+F / Ctrl+Shift+H)."""
         self.flush_pending_save()
         initial_query = ""
         if self.editor.editor.hasFocus():
             sel = self.editor.editor.textCursor().selectedText().replace("\u2029", " ").strip()
             if sel and len(sel) <= 80:
                 initial_query = sel
+        self._dismiss_active_search_overlay()
         dlg = GlobalSearchDialog(self.storage.root_dir, parent=self)
         dlg.match_selected.connect(self._on_global_search_match_selected)
         dlg.vault_modified.connect(self._on_global_replace_completed)
+        dlg.closed.connect(lambda o=dlg: self._on_search_overlay_closed(o))
+        self._active_search_overlay = dlg
         dlg.open_with_query(initial_query, replace_mode=replace_mode)
-        dlg.deleteLater()
 
     def _on_global_replace_completed(self, modified_paths: List[Path]) -> None:
         """Invalidate caches and reload active note after global search & replace writes to disk."""
@@ -726,6 +746,18 @@ class MainWindow(QMainWindow):
 
     def _on_escape_pressed(self) -> None:
         """Cancel selection mode if active in sidebar or note list, or close find bar / modal overlays."""
+        if self._active_search_overlay is not None and self._active_search_overlay.isVisible():
+            self._dismiss_active_search_overlay()
+            self.editor.editor.setFocus()
+            return
+        if (
+            hasattr(self.editor, "editor")
+            and getattr(self.editor.editor, "_image_lightbox", None) is not None
+            and self.editor.editor._image_lightbox.isVisible()
+        ):
+            self.editor.editor._image_lightbox.dismiss()
+            self.editor.editor.setFocus()
+            return
         if self._active_modal_overlay is not None and self._active_modal_overlay.isVisible():
             self._active_modal_overlay.close()
             return

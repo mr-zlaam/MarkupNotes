@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import List, Optional
 
 from PyQt6.QtCore import QEvent, QModelIndex, QObject, QRectF, QSize, Qt, QThreadPool, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QKeyEvent, QMouseEvent, QPainter
 from PyQt6.QtWidgets import (
-    QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -153,11 +153,12 @@ class _SearchResultDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-class GlobalSearchDialog(QDialog):
-    """Floating modal for searching and replacing text across every note in the workspace."""
+class GlobalSearchDialog(QWidget):
+    """In-window floating overlay for searching and replacing text across every note in the workspace."""
 
     match_selected = pyqtSignal(Path, int, int, int)  # path, line_number, column, match_len
     vault_modified = pyqtSignal(list)  # Emits List[Path] modified by global replace
+    closed = pyqtSignal()
 
     def __init__(self, root_dir: Path, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
@@ -167,11 +168,9 @@ class GlobalSearchDialog(QDialog):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(2)
 
-        self.setObjectName("GlobalSearchDialog")
-        self.setWindowTitle("Search Across All Notes")
-        self.setModal(True)
-        self.resize(680, 480)
-        self.setMinimumSize(480, 360)
+        self.setObjectName("GlobalSearchOverlay")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
         self._debounce_timer = QTimer(self)
         self._debounce_timer.setSingleShot(True)
@@ -181,8 +180,15 @@ class GlobalSearchDialog(QDialog):
         self._init_ui()
         self._apply_styles()
 
+        if parent is not None:
+            parent.installEventFilter(self)
+            self._sync_geometry()
+
     def _init_ui(self) -> None:
-        root_layout = QVBoxLayout(self)
+        self._card = QFrame(parent=self)
+        self._card.setObjectName("GlobalSearchCard")
+
+        root_layout = QVBoxLayout(self._card)
         root_layout.setContentsMargins(14, 14, 14, 12)
         root_layout.setSpacing(10)
 
@@ -291,9 +297,10 @@ class GlobalSearchDialog(QDialog):
     def _apply_styles(self) -> None:
         self.setStyleSheet(
             """
-            QDialog#GlobalSearchDialog {
+            QFrame#GlobalSearchCard {
                 background-color: #1c1c20;
-                border: 1px solid #323238;
+                border: 1px solid #36363e;
+                border-radius: 12px;
             }
             QLineEdit#GlobalSearchInput {
                 background-color: #141418;
@@ -375,8 +382,39 @@ class GlobalSearchDialog(QDialog):
         self.toggle_replace_btn.setText("v" if expanded else ">")
         self.replace_row_widget.setVisible(expanded)
 
+    def _sync_geometry(self) -> None:
+        """Size overlay to parent window and center the floating search card."""
+        parent = self.parentWidget()
+        if parent is not None and parent.width() > 0 and parent.height() > 0:
+            self.setGeometry(parent.rect())
+        w = max(420, min(700, self.width() - 48)) if self.width() > 0 else 680
+        h = max(320, min(500, self.height() - 64)) if self.height() > 0 else 480
+        x = max(12, (self.width() - w) // 2)
+        y = max(24, min(64, (self.height() - h) // 3))
+        self._card.setGeometry(x, y, w, h)
+
+    def dismiss(self) -> None:
+        """Close and clean up the in-window search overlay."""
+        parent = self.parentWidget()
+        if parent is not None:
+            parent.removeEventFilter(self)
+        self._generation_id += 1
+        self._debounce_timer.stop()
+        self.hide()
+        self.closed.emit()
+        self.deleteLater()
+
+    def accept(self) -> None:
+        """Compatibility alias to dismiss the overlay after selecting a match."""
+        self.dismiss()
+
+    def reject(self) -> None:
+        """Compatibility alias to dismiss the overlay on cancel / Escape."""
+        self.dismiss()
+
     def open_with_query(self, initial_query: str = "", *, replace_mode: bool = False) -> None:
-        """Focus the search input, optionally prefill query/replace mode, and display the modal."""
+        """Show the in-window overlay, focus the search input, and optionally prefill query/replace mode."""
+        self._sync_geometry()
         self.toggle_replace_btn.setChecked(replace_mode)
         if initial_query:
             self.search_input.setText(initial_query)
@@ -384,8 +422,31 @@ class GlobalSearchDialog(QDialog):
             self._execute_search()
         else:
             self.search_input.selectAll()
+        self.show()
+        self.raise_()
         self.search_input.setFocus()
-        self.exec()
+
+    def paintEvent(self, event) -> None:
+        """Paint a subtle dimmed backdrop behind the floating search card."""
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(10, 10, 14, 150))
+        painter.end()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        """Dismiss when clicking on the dimmed backdrop outside the card."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            if not self._card.geometry().contains(event.position().toPoint()):
+                self.dismiss()
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.dismiss()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _on_query_changed(self, *_args) -> None:
         query = self.search_input.text().strip()
@@ -523,8 +584,14 @@ class GlobalSearchDialog(QDialog):
         self.accept()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Allow Up/Down/Enter keyboard navigation directly from the search input."""
-        if watched is self.search_input and event.type() == QEvent.Type.KeyPress:
+        """Keep overlay sized to parent and allow Up/Down/Enter/Esc navigation from inputs."""
+        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
+            self._sync_geometry()
+            return False
+        if event.type() == QEvent.Type.KeyPress and watched in (
+            getattr(self, "search_input", None),
+            getattr(self, "replace_input", None),
+        ):
             key = event.key()
             count = self.results_list.count()
             if key == Qt.Key.Key_Down and count > 0:
@@ -535,11 +602,11 @@ class GlobalSearchDialog(QDialog):
                 cur = self.results_list.currentRow()
                 self.results_list.setCurrentRow(max(0, cur - 1))
                 return True
-            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and watched is self.search_input:
                 if count > 0:
                     self._activate_item(self.results_list.currentItem())
                 return True
             if key == Qt.Key.Key_Escape:
-                self.reject()
+                self.dismiss()
                 return True
         return super().eventFilter(watched, event)

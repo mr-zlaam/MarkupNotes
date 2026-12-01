@@ -104,6 +104,7 @@ class TestGlobalVaultSearch(unittest.TestCase):
             self.assertTrue(hasattr(win.editor, "global_search_btn"))
 
             dlg = GlobalSearchDialog(self.vault, parent=win)
+            self.assertFalse(dlg.isWindow())  # In-window overlay, never a separate OS window
             selected_payloads: list[tuple[Path, int, int, int]] = []
             dlg.match_selected.connect(
                 lambda p, ln, col, mlen: selected_payloads.append((p, ln, col, mlen))
@@ -232,6 +233,7 @@ class TestGlobalVaultSearch(unittest.TestCase):
         app.processEvents()
         try:
             dlg = QuickOpenDialog(self.vault, open_tab_paths=set(), parent=win)
+            self.assertFalse(dlg.isWindow())  # In-window overlay, never a separate OS window
             dlg.file_selected.connect(win._on_quick_open_file_selected)
             dlg.search_input.setText("spc")
             app.processEvents()
@@ -244,6 +246,23 @@ class TestGlobalVaultSearch(unittest.TestCase):
             self.assertEqual(win._current_note.path, spec_path)
             self.assertEqual(win.editor.tab_bar.current_path(), spec_path)
             dlg.deleteLater()
+
+            # Escape via MainWindow shortcut dismisses both GlobalSearchDialog and QuickOpenDialog overlays
+            win._on_global_search(replace_mode=False)
+            app.processEvents()
+            self.assertIsNotNone(win._active_search_overlay)
+            self.assertTrue(win._active_search_overlay.isVisible())
+            win._on_escape_pressed()
+            app.processEvents()
+            self.assertIsNone(win._active_search_overlay)
+
+            win._on_quick_open()
+            app.processEvents()
+            self.assertIsNotNone(win._active_search_overlay)
+            self.assertTrue(win._active_search_overlay.isVisible())
+            win._on_escape_pressed()
+            app.processEvents()
+            self.assertIsNone(win._active_search_overlay)
         finally:
             win.close()
             win.deleteLater()

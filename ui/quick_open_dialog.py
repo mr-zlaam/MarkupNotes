@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QEvent, QModelIndex, QObject, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QKeyEvent, QMouseEvent, QPainter
 from PyQt6.QtWidgets import (
-    QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -112,10 +112,11 @@ class _QuickOpenDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-class QuickOpenDialog(QDialog):
-    """VS Code-style Ctrl+P Quick Open modal for fuzzy-searching and opening notes by filename."""
+class QuickOpenDialog(QWidget):
+    """VS Code-style Ctrl+P Quick Open in-window overlay for fuzzy-searching notes by filename."""
 
     file_selected = pyqtSignal(Path)
+    closed = pyqtSignal()
 
     def __init__(
         self,
@@ -129,18 +130,23 @@ class QuickOpenDialog(QDialog):
         self._open_tab_paths: Set[Path] = set(open_tab_paths or ())
         self._all_files: List[Tuple[Path, str, str]] = list_vault_markdown_files(root_dir)
 
-        self.setObjectName("QuickOpenDialog")
-        self.setWindowTitle("Quick Open Note")
-        self.setModal(True)
-        self.resize(560, 390)
-        self.setMinimumSize(420, 300)
+        self.setObjectName("QuickOpenOverlay")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
         self._init_ui()
         self._apply_styles()
         self._refresh_results("")
 
+        if parent is not None:
+            parent.installEventFilter(self)
+            self._sync_geometry()
+
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        self._card = QFrame(parent=self)
+        self._card.setObjectName("QuickOpenCard")
+
+        layout = QVBoxLayout(self._card)
         layout.setContentsMargins(12, 12, 12, 10)
         layout.setSpacing(8)
 
@@ -177,9 +183,10 @@ class QuickOpenDialog(QDialog):
     def _apply_styles(self) -> None:
         self.setStyleSheet(
             """
-            QDialog#QuickOpenDialog {
+            QFrame#QuickOpenCard {
                 background-color: #1c1c20;
-                border: 1px solid #323238;
+                border: 1px solid #36363e;
+                border-radius: 12px;
             }
             QLineEdit#QuickOpenInput {
                 background-color: #141418;
@@ -228,6 +235,59 @@ class QuickOpenDialog(QDialog):
         else:
             self.status_label.setText("No matching notes")
 
+    def _sync_geometry(self) -> None:
+        """Size overlay to parent window and position Quick Open card near top-center."""
+        parent = self.parentWidget()
+        if parent is not None and parent.width() > 0 and parent.height() > 0:
+            self.setGeometry(parent.rect())
+        w = max(380, min(580, self.width() - 48)) if self.width() > 0 else 560
+        h = max(280, min(400, self.height() - 80)) if self.height() > 0 else 390
+        x = max(12, (self.width() - w) // 2)
+        y = max(24, min(56, self.height() // 10))
+        self._card.setGeometry(x, y, w, h)
+
+    def open_overlay(self) -> None:
+        """Show the in-window Quick Open overlay and focus the search input."""
+        self._sync_geometry()
+        self.show()
+        self.raise_()
+        self.search_input.setFocus()
+
+    def dismiss(self) -> None:
+        """Close and clean up the in-window Quick Open overlay."""
+        parent = self.parentWidget()
+        if parent is not None:
+            parent.removeEventFilter(self)
+        self.hide()
+        self.closed.emit()
+        self.deleteLater()
+
+    def accept(self) -> None:
+        self.dismiss()
+
+    def reject(self) -> None:
+        self.dismiss()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(10, 10, 14, 140))
+        painter.end()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            if not self._card.geometry().contains(event.position().toPoint()):
+                self.dismiss()
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.dismiss()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def _activate_item(self, item: Optional[QListWidgetItem]) -> None:
         if item is None:
             return
@@ -235,10 +295,13 @@ class QuickOpenDialog(QDialog):
         if not isinstance(cand, FileCandidate):
             return
         self.file_selected.emit(cand.path)
-        self.accept()
+        self.dismiss()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Handle Up/Down/Enter/Esc directly from the Quick Open input."""
+        """Keep overlay sized to parent and handle Up/Down/Enter/Esc from Quick Open input."""
+        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
+            self._sync_geometry()
+            return False
         if watched is self.search_input and event.type() == QEvent.Type.KeyPress:
             key = event.key()
             count = self.results_list.count()
@@ -255,6 +318,6 @@ class QuickOpenDialog(QDialog):
                     self._activate_item(self.results_list.currentItem())
                 return True
             if key == Qt.Key.Key_Escape:
-                self.reject()
+                self.dismiss()
                 return True
         return super().eventFilter(watched, event)
