@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QObject, QRunnable, pyqtSignal
 
@@ -439,3 +439,164 @@ def replace_single_match(
     except OSError as exc:
         return False, str(exc)
     return True, None
+
+
+@dataclass(slots=True)
+class FileCandidate:
+    """A ranked Markdown file entry for the Ctrl+P Quick Open palette."""
+
+    path: Path
+    rel_path: str
+    note_title: str
+    folder_label: str
+    score: int
+    title_match_indices: List[int]
+    is_open: bool = False
+
+
+def fuzzy_match_score(query: str, target: str) -> Optional[Tuple[int, List[int]]]:
+    """VS Code-style case-insensitive fuzzy subsequence scorer returning (score, matched_indices)."""
+    q = query.strip().lower()
+    if not q:
+        return 0, []
+    t_lower = target.lower()
+    q_len = len(q)
+    t_len = len(t_lower)
+    if q_len > t_len:
+        return None
+
+    # Fast exact substring bonus check
+    sub_idx = t_lower.find(q)
+    if sub_idx >= 0:
+        indices = list(range(sub_idx, sub_idx + q_len))
+        score = 200 - sub_idx * 2 - (t_len - q_len)
+        if sub_idx == 0:
+            score += 80
+        elif target[sub_idx - 1] in (" ", "-", "_", "/", "."):
+            score += 45
+        return score, indices
+
+    # General fuzzy subsequence scan with boundary & consecutive bonuses
+    indices: List[int] = []
+    pos = 0
+    score = 0
+    prev_match = -2
+    for ch in q:
+        if ch.isspace():
+            continue
+        found = t_lower.find(ch, pos)
+        if found < 0:
+            return None
+        indices.append(found)
+        score += 10
+        if found == prev_match + 1:
+            score += 18  # Consecutive match bonus
+        if found == 0 or target[found - 1] in (" ", "-", "_", "/", "."):
+            score += 22  # Word/segment boundary bonus
+        if target[found].isupper():
+            score += 6   # CamelCase boundary bonus
+        score -= max(0, found - pos)  # Gap penalty
+        prev_match = found
+        pos = found + 1
+
+    if not indices:
+        return 0, []
+    score -= max(0, t_len - len(indices)) // 3
+    return score, indices
+
+
+def list_vault_markdown_files(root_dir: Path) -> List[Tuple[Path, str, str]]:
+    """Return all visible Markdown files in `root_dir` as `(path, rel_path, note_title)` tuples."""
+    if not root_dir.is_dir():
+        return []
+
+    results: List[Tuple[Path, str, str]] = []
+    for dirpath, dirnames, filenames in os.walk(root_dir):
+        dirnames[:] = sorted(
+            d for d in dirnames if not d.startswith(".") and d not in _IGNORED_DIR_NAMES
+        )
+        for fname in sorted(filenames):
+            p = Path(dirpath) / fname
+            if p.suffix.lower() not in MARKDOWN_NOTE_EXTENSIONS:
+                continue
+            rel = _relative_folder_label(root_dir, p)
+            results.append((p, rel, p.stem))
+    return results
+
+
+def rank_vault_files(
+    files: List[Tuple[Path, str, str]],
+    query: str,
+    *,
+    open_tab_paths: Optional[Set[Path]] = None,
+    max_results: int = 80,
+) -> List[FileCandidate]:
+    """Fuzzy-filter and rank vault Markdown files for Ctrl+P Quick Open."""
+    open_set: Set[Path] = set()
+    if open_tab_paths:
+        for op in open_tab_paths:
+            try:
+                open_set.add(op.resolve())
+            except OSError:
+                open_set.add(op)
+
+    q = query.strip()
+    candidates: List[FileCandidate] = []
+
+    for path, rel_path, title in files:
+        parent_str = str(Path(rel_path).parent).replace("\\", "/")
+        folder_label = "" if parent_str in ("", ".") else parent_str
+        try:
+            is_open = path.resolve() in open_set
+        except OSError:
+            is_open = path in open_set
+
+        if not q:
+            base_score = 1000 if is_open else 0
+            candidates.append(
+                FileCandidate(
+                    path=path,
+                    rel_path=rel_path,
+                    note_title=title,
+                    folder_label=folder_label,
+                    score=base_score,
+                    title_match_indices=[],
+                    is_open=is_open,
+                )
+            )
+            continue
+
+        title_hit = fuzzy_match_score(q, title)
+        rel_hit = fuzzy_match_score(q, rel_path)
+        if title_hit is None and rel_hit is None:
+            continue
+
+        if title_hit is not None:
+            score = title_hit[0] + 60  # Prefer title matches over folder-only matches
+            matched_indices = title_hit[1]
+        else:
+            assert rel_hit is not None
+            score = rel_hit[0]
+            matched_indices = []
+
+        if is_open:
+            score += 25
+
+        candidates.append(
+            FileCandidate(
+                path=path,
+                rel_path=rel_path,
+                note_title=title,
+                folder_label=folder_label,
+                score=score,
+                title_match_indices=matched_indices,
+                is_open=is_open,
+            )
+        )
+
+    if q:
+        candidates.sort(key=lambda c: (-c.score, len(c.note_title), c.rel_path.lower()))
+    else:
+        candidates.sort(key=lambda c: (-c.score, c.rel_path.lower()))
+
+    return candidates[:max_results]

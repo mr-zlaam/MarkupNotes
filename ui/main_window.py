@@ -19,6 +19,7 @@ from ui.dialogs import ModernConfirmDialog, ModernInputDialog, ModernMessageDial
 from ui.editor import EditorPanel
 from ui.global_search_dialog import GlobalSearchDialog
 from ui.note_list import NoteListPanel
+from ui.quick_open_dialog import QuickOpenDialog
 from ui.sidebar import FolderSidebar
 from utils.doc_cache import STARTUP_DEFER_LOAD_BYTES, get_file_stat_signature
 from utils.file_validator import MAX_FOLDER_NAME_LENGTH, validate_folder_name, validate_markdown_file
@@ -268,6 +269,12 @@ class MainWindow(QMainWindow):
         global_replace_sc.activated.connect(lambda: self._on_global_search(replace_mode=True))
         self._registered_shortcuts.append(global_replace_sc)
 
+        # Quick Open Note by Name (Ctrl+P, VS Code-style)
+        quick_open_sc = QShortcut(QKeySequence("Ctrl+P"), self)
+        quick_open_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        quick_open_sc.activated.connect(self._on_quick_open)
+        self._registered_shortcuts.append(quick_open_sc)
+
         # In-note Replace (Ctrl+H)
         replace_sc = QShortcut(QKeySequence("Ctrl+H"), self)
         replace_sc.activated.connect(self._on_ctrl_h)
@@ -516,6 +523,28 @@ class MainWindow(QMainWindow):
     def _on_prev_tab(self) -> None:
         """Cycle backward to the previous open tab (Ctrl+Shift+Tab)."""
         self.editor.tab_bar.cycle_tab(-1)
+
+    def _on_quick_open(self) -> None:
+        """Open VS Code-style Ctrl+P Quick Open fuzzy file search palette."""
+        open_tabs = set(self.editor.tab_bar.all_paths())
+        dlg = QuickOpenDialog(
+            self.storage.root_dir,
+            open_tab_paths=open_tabs,
+            parent=self,
+        )
+        dlg.file_selected.connect(self._on_quick_open_file_selected)
+        dlg.search_input.setFocus()
+        dlg.exec()
+        dlg.deleteLater()
+
+    def _on_quick_open_file_selected(self, path: Path) -> None:
+        """Open or focus the note chosen in Ctrl+P Quick Open."""
+        if not path.is_file():
+            return
+        note = next((n for n in self._all_current_notes if n.path == path), None) or Note.from_file(path)
+        if note is not None:
+            self._on_note_selected(note)
+            self.editor.editor.setFocus()
 
     def _on_global_search(self, replace_mode: bool = False) -> None:
         """Open the floating global full-text vault search/replace modal (Ctrl+Shift+F / Ctrl+Shift+H)."""

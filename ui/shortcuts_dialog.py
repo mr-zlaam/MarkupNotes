@@ -76,6 +76,7 @@ SHORTCUT_GROUPS: List[Tuple[str, List[Tuple[str, str, List[str]]]]] = [
             ("Previous Tab", "Cycle backward through open note tabs", ["Ctrl", "Shift", "Tab"]),
             ("Close Tab", "Close the active note tab", ["Ctrl", "W"]),
             ("Close All Tabs", "Close all open note tabs in one chord", ["Ctrl", "K", "Ctrl", "W"]),
+            ("Quick Open Note", "Fuzzy-search and open any note by name", ["Ctrl", "P"]),
             ("Search Across All Notes", "Open global full-text search modal (ripgrep)", ["Ctrl", "Shift", "F"]),
             ("Search & Replace Across Notes", "Open global search and replace modal", ["Ctrl", "Shift", "H"]),
             ("In-Note Find", "Open document search bar overlay", ["Ctrl", "F"]),

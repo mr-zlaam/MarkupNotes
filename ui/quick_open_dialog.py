@@ -1,0 +1,260 @@
+"""VS Code-style Ctrl+P Quick Open fuzzy file search palette."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import List, Optional, Set, Tuple
+
+from PyQt6.QtCore import QEvent, QModelIndex, QObject, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PyQt6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from utils.icons import create_markdown_icon, create_search_icon
+from utils.vault_search import FileCandidate, list_vault_markdown_files, rank_vault_files
+
+
+class _QuickOpenDelegate(QStyledItemDelegate):
+    """Paints each Quick Open note row with icon, fuzzy-highlighted title, folder path, and Open pill."""
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        return QSize(option.rect.width(), 38)
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
+        cand = index.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(cand, FileCandidate):
+            super().paint(painter, option, index)
+            return
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        rect = option.rect.adjusted(6, 2, -6, -2)
+        is_selected = bool(option.state & option.state.State_Selected)
+        is_hover = bool(option.state & option.state.State_MouseOver)
+
+        if is_selected:
+            painter.setBrush(QColor("#243347"))
+            painter.setPen(QColor("#0a84ff"))
+            painter.drawRoundedRect(rect, 6, 6)
+        elif is_hover:
+            painter.setBrush(QColor("#25252a"))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(rect, 6, 6)
+
+        # Markdown icon
+        icon_pix = create_markdown_icon("#60a5fa" if is_selected else "#8e8e93", size=14).pixmap(14, 14)
+        painter.drawPixmap(rect.left() + 10, rect.top() + (rect.height() - 14) // 2, icon_pix)
+
+        right_bound = float(rect.right()) - 10.0
+
+        # Optional 'Open' pill for files already open in a tab
+        meta_font = QFont(option.font)
+        meta_font.setPointSize(9)
+        meta_fm = QFontMetricsF(meta_font)
+        if cand.is_open:
+            badge = "Open"
+            bw = meta_fm.horizontalAdvance(badge) + 12.0
+            bh = 18.0
+            b_rect = QRectF(right_bound - bw, float(rect.top()) + (rect.height() - bh) / 2.0, bw, bh)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#1a3b5c") if is_selected else QColor("#2a2a32"))
+            painter.drawRoundedRect(b_rect, 4.0, 4.0)
+            painter.setFont(meta_font)
+            painter.setPen(QColor("#93c5fd") if is_selected else QColor("#8e8e93"))
+            painter.drawText(b_rect, int(Qt.AlignmentFlag.AlignCenter), badge)
+            right_bound = b_rect.left() - 8.0
+
+        # Title with per-character fuzzy match highlight
+        base_font = QFont(option.font)
+        base_font.setPointSize(10)
+        bold_font = QFont(base_font)
+        bold_font.setBold(True)
+        base_fm = QFontMetricsF(base_font)
+        bold_fm = QFontMetricsF(bold_font)
+
+        cur_x = float(rect.left()) + 32.0
+        baseline_y = float(rect.top()) + (rect.height() + base_fm.ascent() - base_fm.descent()) / 2.0
+        matched_set = set(cand.title_match_indices)
+
+        for idx, ch in enumerate(cand.note_title):
+            if cur_x >= right_bound - 12.0:
+                break
+            if idx in matched_set:
+                painter.setFont(bold_font)
+                painter.setPen(QColor("#60a5fa"))
+                painter.drawText(int(cur_x), int(baseline_y), ch)
+                cur_x += bold_fm.horizontalAdvance(ch)
+            else:
+                painter.setFont(base_font)
+                painter.setPen(QColor("#f5f5f7") if is_selected else QColor("#e5e5ea"))
+                painter.drawText(int(cur_x), int(baseline_y), ch)
+                cur_x += base_fm.horizontalAdvance(ch)
+
+        # Relative folder path to the right of title
+        if cand.folder_label and cur_x + 18.0 < right_bound:
+            rem_w = right_bound - (cur_x + 10.0)
+            painter.setFont(meta_font)
+            painter.setPen(QColor("#8e8e98"))
+            elided_folder = meta_fm.elidedText(cand.folder_label, Qt.TextElideMode.ElideMiddle, int(rem_w))
+            painter.drawText(int(cur_x + 10.0), int(baseline_y), elided_folder)
+
+        painter.restore()
+
+
+class QuickOpenDialog(QDialog):
+    """VS Code-style Ctrl+P Quick Open modal for fuzzy-searching and opening notes by filename."""
+
+    file_selected = pyqtSignal(Path)
+
+    def __init__(
+        self,
+        root_dir: Path,
+        *,
+        open_tab_paths: Optional[Set[Path]] = None,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent=parent)
+        self._root_dir: Path = root_dir
+        self._open_tab_paths: Set[Path] = set(open_tab_paths or ())
+        self._all_files: List[Tuple[Path, str, str]] = list_vault_markdown_files(root_dir)
+
+        self.setObjectName("QuickOpenDialog")
+        self.setWindowTitle("Quick Open Note")
+        self.setModal(True)
+        self.resize(560, 390)
+        self.setMinimumSize(420, 300)
+
+        self._init_ui()
+        self._apply_styles()
+        self._refresh_results("")
+
+    def _init_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 10)
+        layout.setSpacing(8)
+
+        input_row = QHBoxLayout()
+        input_row.setContentsMargins(0, 0, 0, 0)
+        input_row.setSpacing(6)
+
+        icon_lbl = QLabel(parent=self)
+        icon_lbl.setPixmap(create_search_icon("#8e8e93", size=15).pixmap(15, 15))
+        input_row.addWidget(icon_lbl)
+
+        self.search_input = QLineEdit(parent=self)
+        self.search_input.setObjectName("QuickOpenInput")
+        self.search_input.setPlaceholderText("Go to note by name (Ctrl+P)...")
+        self.search_input.textChanged.connect(self._refresh_results)
+        self.search_input.installEventFilter(self)
+        input_row.addWidget(self.search_input, stretch=1)
+
+        layout.addLayout(input_row)
+
+        self.results_list = QListWidget(parent=self)
+        self.results_list.setObjectName("QuickOpenResults")
+        self.results_list.setItemDelegate(_QuickOpenDelegate(self.results_list))
+        self.results_list.setMouseTracking(True)
+        self.results_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.results_list.itemActivated.connect(self._activate_item)
+        self.results_list.itemClicked.connect(self._activate_item)
+        layout.addWidget(self.results_list, stretch=1)
+
+        self.status_label = QLabel("", parent=self)
+        self.status_label.setObjectName("QuickOpenStatus")
+        layout.addWidget(self.status_label)
+
+    def _apply_styles(self) -> None:
+        self.setStyleSheet(
+            """
+            QDialog#QuickOpenDialog {
+                background-color: #1c1c20;
+                border: 1px solid #323238;
+            }
+            QLineEdit#QuickOpenInput {
+                background-color: #141418;
+                border: 1px solid #34343c;
+                border-radius: 7px;
+                padding: 7px 10px;
+                color: #f5f5f7;
+                font-size: 13px;
+                selection-background-color: #0a84ff;
+            }
+            QLineEdit#QuickOpenInput:focus {
+                border: 1px solid #0a84ff;
+            }
+            QListWidget#QuickOpenResults {
+                background-color: #16161a;
+                border: 1px solid #28282f;
+                border-radius: 8px;
+                outline: none;
+                padding: 4px 0px;
+            }
+            QLabel#QuickOpenStatus {
+                color: #7e7e88;
+                font-size: 11px;
+                padding-left: 2px;
+            }
+            """
+        )
+
+    def _refresh_results(self, query: str) -> None:
+        ranked = rank_vault_files(
+            self._all_files,
+            query,
+            open_tab_paths=self._open_tab_paths,
+            max_results=80,
+        )
+        self.results_list.clear()
+        for cand in ranked:
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, cand)
+            self.results_list.addItem(item)
+        if ranked:
+            self.results_list.setCurrentRow(0)
+            self.status_label.setText(
+                f"{len(ranked)} note{'s' if len(ranked) != 1 else ''}  •  Enter to open  •  Esc to close"
+            )
+        else:
+            self.status_label.setText("No matching notes")
+
+    def _activate_item(self, item: Optional[QListWidgetItem]) -> None:
+        if item is None:
+            return
+        cand = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(cand, FileCandidate):
+            return
+        self.file_selected.emit(cand.path)
+        self.accept()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Handle Up/Down/Enter/Esc directly from the Quick Open input."""
+        if watched is self.search_input and event.type() == QEvent.Type.KeyPress:
+            key = event.key()
+            count = self.results_list.count()
+            if key == Qt.Key.Key_Down and count > 0:
+                cur = self.results_list.currentRow()
+                self.results_list.setCurrentRow(min(count - 1, cur + 1))
+                return True
+            if key == Qt.Key.Key_Up and count > 0:
+                cur = self.results_list.currentRow()
+                self.results_list.setCurrentRow(max(0, cur - 1))
+                return True
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                if count > 0:
+                    self._activate_item(self.results_list.currentItem())
+                return True
+            if key == Qt.Key.Key_Escape:
+                self.reject()
+                return True
+        return super().eventFilter(watched, event)

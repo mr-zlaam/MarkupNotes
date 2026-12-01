@@ -206,6 +206,49 @@ class TestGlobalVaultSearch(unittest.TestCase):
             win.deleteLater()
             app.processEvents()
 
+    def test_ctrl_p_quick_open_fuzzy_ranking_and_opening_note_in_tab(self) -> None:
+        """Verify Ctrl+P QuickOpenDialog fuzzy matching, open-tab boosting, and opening selected note."""
+        from ui.quick_open_dialog import QuickOpenDialog
+        from utils.vault_search import fuzzy_match_score, list_vault_markdown_files, rank_vault_files
+
+        # 1. Fuzzy matcher ranks exact/prefix matches highest and supports subsequence queries
+        self.assertIsNotNone(fuzzy_match_score("ws", "Work/Spec.md"))
+        self.assertIsNone(fuzzy_match_score("zzz", "Alpha.md"))
+
+        files = list_vault_markdown_files(self.vault)
+        titles = {t for _, _, t in files}
+        self.assertEqual(titles, {"Alpha", "Spec"})  # .trash and .markup-notes excluded
+
+        spec_path = self.vault / "Work" / "Spec.md"
+        ranked = rank_vault_files(files, "", open_tab_paths={spec_path})
+        self.assertEqual(ranked[0].note_title, "Spec")
+        self.assertTrue(ranked[0].is_open)
+
+        # 2. QuickOpenDialog keyboard Enter opens matched note in MainWindow tab
+        cfg = ConfigManager(config_file=self.root / "settings.json")
+        win = MainWindow(storage_manager=StorageManager(self.vault), config_manager=cfg)
+        win.resize(1100, 700)
+        win.show()
+        app.processEvents()
+        try:
+            dlg = QuickOpenDialog(self.vault, open_tab_paths=set(), parent=win)
+            dlg.file_selected.connect(win._on_quick_open_file_selected)
+            dlg.search_input.setText("spc")
+            app.processEvents()
+            self.assertEqual(dlg.results_list.count(), 1)
+
+            enter_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier)
+            dlg.eventFilter(dlg.search_input, enter_ev)
+            app.processEvents()
+
+            self.assertEqual(win._current_note.path, spec_path)
+            self.assertEqual(win.editor.tab_bar.current_path(), spec_path)
+            dlg.deleteLater()
+        finally:
+            win.close()
+            win.deleteLater()
+            app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()
