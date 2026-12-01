@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
 
 from core.github_client import GitHubClient, GitHubUser
 from utils.icons import create_eye_icon, create_github_icon
-from ui.theme import TOOLTIP_QSS
+from ui.theme import get_active_palette, get_tooltip_qss
 
 
 class ModernCheckBox(QCheckBox):
@@ -46,17 +46,18 @@ class ModernCheckBox(QCheckBox):
         y_pos = (self.height() - indicator_size) // 2
         box_rect = QRectF(0.0, float(y_pos), float(indicator_size), float(indicator_size))
 
+        pal = get_active_palette()
         is_checked = self.isChecked()
         is_hover = self.underMouse()
 
         if is_checked:
-            bg_color = QColor("#0071e3") if is_hover else QColor("#0a84ff")
+            bg_color = QColor(pal.accent_hover) if is_hover else QColor(pal.accent)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(bg_color)
             painter.drawRoundedRect(box_rect, 4.0, 4.0)
 
-            # Draw crisp white checkmark
-            pen = QPen(QColor("#ffffff"), 1.8)
+            # Draw crisp checkmark
+            pen = QPen(QColor(pal.text_on_accent), 1.8)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
@@ -68,14 +69,14 @@ class ModernCheckBox(QCheckBox):
             path.lineTo(box_rect.left() + 12.2, box_rect.top() + 4.8)
             painter.drawPath(path)
         else:
-            border_color = QColor("#5c5c68") if is_hover else QColor("#484852")
+            border_color = QColor(pal.text_dim) if is_hover else QColor(pal.border_strong)
             painter.setPen(QPen(border_color, 1.2))
-            painter.setBrush(QColor("#1a1a1e"))
+            painter.setBrush(QColor(pal.bg_input))
             painter.drawRoundedRect(box_rect.adjusted(0.6, 0.6, -0.6, -0.6), 4.0, 4.0)
 
         # Draw label text
         if self.text():
-            painter.setPen(QColor("#d0d0d8"))
+            painter.setPen(QColor(pal.text_secondary))
             f = self.font()
             f.setPointSize(10)
             painter.setFont(f)
@@ -169,106 +170,108 @@ class ModernGitHubAuthDialog(QDialog):
         self._spinner_timer.setInterval(60)
         self._spinner_timer.timeout.connect(self._advance_spinner)
 
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #202024;
-                color: #f0f0f0;
-                border: 1px solid #36363c;
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {pal.bg_card};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 12px;
-            }
-            QLabel {
+            }}
+            QLabel {{
                 background: transparent;
                 border: none;
-            }
-            QLabel#TitleLabel {
+            }}
+            QLabel#TitleLabel {{
                 font-size: 17px;
                 font-weight: 600;
-                color: #ffffff;
-            }
-            QLabel#SubtitleLabel {
+                color: {pal.text_primary};
+            }}
+            QLabel#SubtitleLabel {{
                 font-size: 13px;
-                color: #9c9ca4;
+                color: {pal.text_muted};
                 line-height: 1.4;
-            }
-            QLabel#FieldLabel {
+            }}
+            QLabel#FieldLabel {{
                 font-size: 12px;
                 font-weight: 600;
-                color: #c0c0c8;
-            }
-            QLabel#StatusLabel {
+                color: {pal.text_secondary};
+            }}
+            QLabel#StatusLabel {{
                 font-size: 12px;
-                color: #9c9ca4;
-            }
-            QLineEdit#ModernInput {
-                background-color: #161619;
-                border: 1px solid #383840;
+                color: {pal.text_muted};
+            }}
+            QLineEdit#ModernInput {{
+                background-color: {pal.bg_input};
+                border: 1px solid {pal.border_strong};
                 border-radius: 7px;
                 padding: 9px 12px;
-                color: #ffffff;
+                color: {pal.text_primary};
                 font-size: 13px;
-                selection-background-color: #0a84ff;
-            }
-            QLineEdit#ModernInput:focus {
-                border: 1px solid #0a84ff;
-                background-color: #1a1a1e;
-            }
-            QPushButton#PrimaryBtn {
-                background-color: #0a84ff;
-                color: #ffffff;
+                selection-background-color: {pal.accent};
+                selection-color: {pal.text_on_accent};
+            }}
+            QLineEdit#ModernInput:focus {{
+                border: 1px solid {pal.accent};
+                background-color: {pal.bg_input_focus};
+            }}
+            QPushButton#PrimaryBtn {{
+                background-color: {pal.accent};
+                color: {pal.text_on_accent};
                 font-weight: 600;
                 border: none;
                 border-radius: 7px;
                 padding: 8px 20px;
                 font-size: 13px;
                 min-height: 20px;
-            }
-            QPushButton#PrimaryBtn:hover {
-                background-color: #0071e3;
-            }
-            QPushButton#PrimaryBtn:disabled {
-                background-color: #383840;
-                color: #7a7a82;
-            }
-            QPushButton#SecondaryBtn {
-                background-color: #2c2c32;
-                color: #d6d6dc;
-                border: 1px solid #3a3a42;
+            }}
+            QPushButton#PrimaryBtn:hover {{
+                background-color: {pal.accent_hover};
+            }}
+            QPushButton#PrimaryBtn:disabled {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_dim};
+            }}
+            QPushButton#SecondaryBtn {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 7px;
                 padding: 8px 16px;
                 font-size: 13px;
                 min-height: 20px;
-            }
-            QPushButton#SecondaryBtn:hover {
-                background-color: #383840;
-                color: #ffffff;
-            }
-            QPushButton#IconButton {
-                background-color: #2c2c32;
-                border: 1px solid #3a3a42;
+            }}
+            QPushButton#SecondaryBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#IconButton {{
+                background-color: {pal.bg_surface};
+                border: 1px solid {pal.border_strong};
                 border-radius: 7px;
                 padding: 0;
-            }
-            QPushButton#IconButton:hover {
-                background-color: #383840;
-                border-color: #4a4a54;
-            }
-            QCheckBox {
+            }}
+            QPushButton#IconButton:hover {{
+                background-color: {pal.bg_hover};
+                border-color: {pal.text_dim};
+            }}
+            QCheckBox {{
                 font-size: 12px;
-                color: #d0d0d8;
+                color: {pal.text_secondary};
                 spacing: 8px;
-            }
-            QCheckBox::indicator {
+            }}
+            QCheckBox::indicator {{
                 width: 16px;
                 height: 16px;
                 border-radius: 4px;
-                border: 1px solid #484852;
-                background-color: #1a1a1e;
-            }
-            QCheckBox::indicator:checked {
-                background-color: #0a84ff;
-                border-color: #0a84ff;
-            }
-        """ + TOOLTIP_QSS)
+                border: 1px solid {pal.border_strong};
+                background-color: {pal.bg_input};
+            }}
+            QCheckBox::indicator:checked {{
+                background-color: {pal.accent};
+                border-color: {pal.accent};
+            }}
+        """ + get_tooltip_qss(pal))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(26, 24, 26, 22)
@@ -280,7 +283,7 @@ class ModernGitHubAuthDialog(QDialog):
         hdr_layout.setSpacing(12)
 
         logo_lbl = QLabel(parent=self)
-        logo_lbl.setPixmap(create_github_icon("#ffffff", size=30).pixmap(30, 30))
+        logo_lbl.setPixmap(create_github_icon(pal.text_primary, size=30).pixmap(30, 30))
         logo_lbl.setFixedSize(32, 32)
         hdr_layout.addWidget(logo_lbl)
 

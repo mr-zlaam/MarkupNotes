@@ -35,8 +35,18 @@ class _ScrollableTabBar(QTabBar):
         self.setMovable(True)
         self.setUsesScrollButtons(True)
         self.setElideMode(Qt.TextElideMode.ElideRight)
+        self.setMouseTracking(True)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        """Show pointing-hand cursor when hovering over a tab."""
+        pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+        if self.tabAt(pos) >= 0:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
+        super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         """Close tab on middle mouse button click."""

@@ -21,6 +21,7 @@ from utils.icons import (
     create_number_list_icon,
 )
 from ui.color_popup import ColorPickerPopup
+from ui.theme import get_active_palette
 
 
 class SelectionFormatToolbar(QFrame):
@@ -40,35 +41,36 @@ class SelectionFormatToolbar(QFrame):
         self.setObjectName("SelectionFormatToolbar")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        self.setStyleSheet("""
-            QFrame#SelectionFormatToolbar {
-                background-color: #202024;
-                border: 1px solid #36363a;
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QFrame#SelectionFormatToolbar {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 8px;
-            }
-            QPushButton#FormatBtn {
+            }}
+            QPushButton#FormatBtn {{
                 background-color: transparent;
-                color: #e0e0e4;
+                color: {pal.text_primary};
                 border: none;
                 border-radius: 4px;
                 font-size: 13px;
                 padding: 0px;
                 min-width: 26px;
                 min-height: 26px;
-            }
-            QPushButton#FormatBtn:hover {
-                background-color: #323238;
-                color: #ffffff;
-            }
-            QPushButton#FormatBtn:pressed {
-                background-color: #3e3e46;
-            }
-            QFrame#VDivider {
-                background-color: #36363a;
+            }}
+            QPushButton#FormatBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#FormatBtn:pressed {{
+                background-color: {pal.bg_selected};
+            }}
+            QFrame#VDivider {{
+                background-color: {pal.border_default};
                 width: 1px;
                 max-width: 1px;
                 margin: 4px 2px;
-            }
+            }}
         """)
 
         layout = QHBoxLayout(self)

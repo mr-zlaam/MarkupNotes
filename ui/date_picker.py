@@ -19,6 +19,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ui.theme import get_active_palette
+
 
 class ModernDatePickerDialog(QDialog):
     """Modern dark-themed popup calendar dialog with quick buttons and keyboard navigation."""
@@ -53,15 +55,16 @@ class ModernDatePickerDialog(QDialog):
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(8, 8, 8, 8)
 
-        # Container card with rounded dark frame
+        pal = get_active_palette()
+        # Container card with rounded frame
         self._container = QFrame(self)
         self._container.setObjectName("DatePickerContainer")
-        self._container.setStyleSheet("""
-            QFrame#DatePickerContainer {
-                background-color: #1a1a20;
-                border: 1px solid #363640;
+        self._container.setStyleSheet(f"""
+            QFrame#DatePickerContainer {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 12px;
-            }
+            }}
         """)
 
         container_layout = QVBoxLayout(self._container)
@@ -82,21 +85,21 @@ class ModernDatePickerDialog(QDialog):
         for label, d_val in quick_options:
             btn = QPushButton(label, self._container)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet("""
-                QPushButton {
-                    background-color: #24242c;
-                    color: #c8c8d0;
-                    border: 1px solid #383842;
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {pal.bg_surface};
+                    color: {pal.text_secondary};
+                    border: 1px solid {pal.border_strong};
                     border-radius: 6px;
                     font-size: 11px;
                     font-weight: 600;
                     padding: 5px 8px;
-                }
-                QPushButton:hover {
-                    background-color: #0a84ff;
-                    color: #ffffff;
-                    border-color: #0a84ff;
-                }
+                }}
+                QPushButton:hover {{
+                    background-color: {pal.accent};
+                    color: {pal.text_on_accent};
+                    border-color: {pal.accent};
+                }}
             """)
             btn.clicked.connect(lambda _, d=d_val: self._on_quick_date_clicked(d))
             quick_layout.addWidget(btn)
@@ -105,46 +108,34 @@ class ModernDatePickerDialog(QDialog):
 
         # 2. Month Navigation Header Row
         nav_layout = QHBoxLayout()
-        self._prev_btn = QPushButton("<", self._container)
-        self._prev_btn.setFixedSize(28, 28)
-        self._prev_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._prev_btn.setStyleSheet("""
-            QPushButton {
+        nav_btn_qss = f"""
+            QPushButton {{
                 background: transparent;
-                color: #8e8e93;
+                color: {pal.text_muted};
                 border: none;
                 border-radius: 4px;
                 font-size: 15px;
                 font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #2c2c36;
-                color: #ffffff;
-            }
-        """)
+            }}
+            QPushButton:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+        """
+        self._prev_btn = QPushButton("<", self._container)
+        self._prev_btn.setFixedSize(28, 28)
+        self._prev_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._prev_btn.setStyleSheet(nav_btn_qss)
         self._prev_btn.clicked.connect(self._prev_month)
 
         self._next_btn = QPushButton(">", self._container)
         self._next_btn.setFixedSize(28, 28)
         self._next_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._next_btn.setStyleSheet("""
-            QPushButton {
-                background: transparent;
-                color: #8e8e93;
-                border: none;
-                border-radius: 4px;
-                font-size: 15px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #2c2c36;
-                color: #ffffff;
-            }
-        """)
+        self._next_btn.setStyleSheet(nav_btn_qss)
         self._next_btn.clicked.connect(self._next_month)
 
         self._month_title_lbl = QLabel(self._container)
-        self._month_title_lbl.setStyleSheet("color: #f5f5f7; font-size: 13px; font-weight: 700;")
+        self._month_title_lbl.setStyleSheet(f"color: {pal.text_primary}; font-size: 13px; font-weight: 700;")
         self._month_title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         nav_layout.addWidget(self._prev_btn)
@@ -159,7 +150,7 @@ class ModernDatePickerDialog(QDialog):
             lbl = QLabel(day_abbr, self._container)
             lbl.setFixedSize(32, 18)
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl.setStyleSheet("color: #787882; font-size: 10px; font-weight: 700;")
+            lbl.setStyleSheet(f"color: {pal.text_dim}; font-size: 10px; font-weight: 700;")
             d_layout.addWidget(lbl)
         container_layout.addLayout(d_layout)
 
@@ -199,45 +190,46 @@ class ModernDatePickerDialog(QDialog):
             is_selected = d == self._selected_date
             is_today = d == today
 
+            pal = get_active_palette()
             if is_selected:
-                style = """
-                    QPushButton {
-                        background-color: #0a84ff;
-                        color: #ffffff;
+                style = f"""
+                    QPushButton {{
+                        background-color: {pal.accent};
+                        color: {pal.text_on_accent};
                         font-weight: 700;
                         border-radius: 6px;
                         border: none;
                         font-size: 12px;
-                    }
+                    }}
                 """
             elif is_cur_month:
-                border_str = "border: 1px solid #0a84ff;" if is_today else "border: none;"
+                border_str = f"border: 1px solid {pal.accent};" if is_today else "border: none;"
                 style = f"""
                     QPushButton {{
                         background-color: transparent;
-                        color: #f5f5f7;
+                        color: {pal.text_primary};
                         border-radius: 6px;
                         font-size: 12px;
                         {border_str}
                     }}
                     QPushButton:hover {{
-                        background-color: #2c2c36;
-                        color: #ffffff;
+                        background-color: {pal.bg_hover};
+                        color: {pal.text_primary};
                     }}
                 """
             else:
-                style = """
-                    QPushButton {
+                style = f"""
+                    QPushButton {{
                         background-color: transparent;
-                        color: #4a4a54;
+                        color: {pal.text_dim};
                         border-radius: 6px;
                         border: none;
                         font-size: 12px;
-                    }
-                    QPushButton:hover {
-                        background-color: #22222a;
-                        color: #787882;
-                    }
+                    }}
+                    QPushButton:hover {{
+                        background-color: {pal.bg_hover};
+                        color: {pal.text_muted};
+                    }}
                 """
             btn.setStyleSheet(style)
 

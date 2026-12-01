@@ -31,7 +31,75 @@ from utils.icons import (
     create_markdown_icon,
     create_trash_icon,
 )
-from ui.theme import TOOLTIP_QSS
+from ui.theme import ThemePalette, get_active_palette, get_tooltip_qss
+
+
+def _build_modal_dialog_qss(pal: ThemePalette, extra_qss: str = "") -> str:
+    """Build theme-aware base QSS for modal dialogs."""
+    return (
+        f"""
+        QDialog {{
+            background-color: {pal.bg_card};
+            color: {pal.text_primary};
+            border: 1px solid {pal.border_strong};
+            border-radius: 12px;
+        }}
+        QLabel {{
+            background-color: transparent !important;
+            background: transparent !important;
+            border: none !important;
+        }}
+        QLabel#TitleLabel, QLabel#DialogTitle {{
+            font-size: 16px;
+            font-weight: 600;
+            color: {pal.text_primary};
+        }}
+        QLabel#PromptLabel, QLabel#FieldLabel, QLabel#MessageLabel {{
+            font-size: 13px;
+            color: {pal.text_muted};
+        }}
+        QLineEdit#ModernInput, QLineEdit#ExportInput {{
+            background-color: {pal.bg_input};
+            border: 1px solid {pal.border_strong};
+            border-radius: 7px;
+            padding: 8px 12px;
+            color: {pal.text_primary};
+            font-size: 13px;
+            selection-background-color: {pal.accent};
+            selection-color: {pal.text_on_accent};
+        }}
+        QLineEdit#ModernInput:focus, QLineEdit#ExportInput:focus {{
+            border: 1px solid {pal.accent};
+            background-color: {pal.bg_input_focus};
+        }}
+        QPushButton#PrimaryBtn, QPushButton#PrimaryExportBtn {{
+            background-color: {pal.accent};
+            color: {pal.text_on_accent};
+            font-weight: 600;
+            border: none;
+            border-radius: 7px;
+            padding: 9px 20px;
+            font-size: 13px;
+        }}
+        QPushButton#PrimaryBtn:hover, QPushButton#PrimaryExportBtn:hover {{
+            background-color: {pal.accent_hover};
+        }}
+        QPushButton#SecondaryBtn, QPushButton#CancelExportBtn {{
+            background-color: {pal.bg_surface};
+            color: {pal.text_primary};
+            border: 1px solid {pal.border_strong};
+            border-radius: 7px;
+            padding: 9px 18px;
+            font-size: 13px;
+        }}
+        QPushButton#SecondaryBtn:hover, QPushButton#CancelExportBtn:hover {{
+            background-color: {pal.bg_hover};
+            color: {pal.text_primary};
+        }}
+        {extra_qss}
+        """
+        + get_tooltip_qss(pal)
+    )
 
 
 class ModernInputDialog(QDialog):
@@ -54,65 +122,8 @@ class ModernInputDialog(QDialog):
         self.setFixedWidth(420)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #202024;
-                color: #f0f0f0;
-                border: 1px solid #36363c;
-                border-radius: 12px;
-            }
-            QLabel {
-                background-color: transparent !important;
-                background: transparent !important;
-                border: none !important;
-            }
-            QLabel#TitleLabel {
-                font-size: 16px;
-                font-weight: 600;
-                color: #ffffff;
-            }
-            QLabel#PromptLabel {
-                font-size: 13px;
-                color: #9c9ca4;
-            }
-            QLineEdit#ModernInput {
-                background-color: #161619;
-                border: 1px solid #383840;
-                border-radius: 7px;
-                padding: 9px 12px;
-                color: #ffffff;
-                font-size: 13px;
-                selection-background-color: #0a84ff;
-            }
-            QLineEdit#ModernInput:focus {
-                border: 1px solid #0a84ff;
-                background-color: #1a1a1e;
-            }
-            QPushButton#PrimaryBtn {
-                background-color: #0a84ff;
-                color: #ffffff;
-                font-weight: 600;
-                border: none;
-                border-radius: 7px;
-                padding: 9px 20px;
-                font-size: 13px;
-            }
-            QPushButton#PrimaryBtn:hover {
-                background-color: #0071e3;
-            }
-            QPushButton#SecondaryBtn {
-                background-color: #2c2c32;
-                color: #d6d6dc;
-                border: 1px solid #3a3a42;
-                border-radius: 7px;
-                padding: 9px 18px;
-                font-size: 13px;
-            }
-            QPushButton#SecondaryBtn:hover {
-                background-color: #383840;
-                color: #ffffff;
-            }
-        """ + TOOLTIP_QSS)
+        pal = get_active_palette()
+        self.setStyleSheet(_build_modal_dialog_qss(pal))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 20)
@@ -136,11 +147,11 @@ class ModernInputDialog(QDialog):
                     inferred = "folder"
 
             if inferred == "rename":
-                resolved_icon = create_edit_icon("#0a84ff", size=20)
+                resolved_icon = create_edit_icon(pal.accent, size=20)
             elif inferred == "note":
-                resolved_icon = create_markdown_icon("#0a84ff", size=20)
+                resolved_icon = create_markdown_icon(pal.accent, size=20)
             else:
-                resolved_icon = create_folder_icon("#0a84ff", size=20)
+                resolved_icon = create_folder_icon(pal.accent, size=20)
 
         # Header with icon badge and title
         hdr_layout = QHBoxLayout()
@@ -152,8 +163,8 @@ class ModernInputDialog(QDialog):
         badge_lbl.setPixmap(
             create_badge_pixmap(
                 resolved_icon,
-                bg_color="#1a2638",
-                border_color="#233b5d",
+                bg_color=pal.bg_surface,
+                border_color=pal.border_strong,
                 badge_size=36,
                 icon_size=20,
             )
@@ -294,66 +305,8 @@ class ModernLinkDialog(QDialog):
         self.setFixedWidth(420)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #202024;
-                color: #f0f0f0;
-                border: 1px solid #36363c;
-                border-radius: 12px;
-            }
-            QLabel {
-                background-color: transparent !important;
-                background: transparent !important;
-                border: none !important;
-            }
-            QLabel#TitleLabel {
-                font-size: 16px;
-                font-weight: 600;
-                color: #ffffff;
-            }
-            QLabel#FieldLabel {
-                font-size: 12px;
-                font-weight: 500;
-                color: #9c9ca4;
-            }
-            QLineEdit#ModernInput {
-                background-color: #161619;
-                border: 1px solid #383840;
-                border-radius: 7px;
-                padding: 8px 12px;
-                color: #ffffff;
-                font-size: 13px;
-                selection-background-color: #0a84ff;
-            }
-            QLineEdit#ModernInput:focus {
-                border: 1px solid #0a84ff;
-                background-color: #1a1a1e;
-            }
-            QPushButton#PrimaryBtn {
-                background-color: #0a84ff;
-                color: #ffffff;
-                font-weight: 600;
-                border: none;
-                border-radius: 7px;
-                padding: 8px 20px;
-                font-size: 13px;
-            }
-            QPushButton#PrimaryBtn:hover {
-                background-color: #0071e3;
-            }
-            QPushButton#SecondaryBtn {
-                background-color: #2c2c32;
-                color: #d6d6dc;
-                border: 1px solid #3a3a42;
-                border-radius: 7px;
-                padding: 8px 18px;
-                font-size: 13px;
-            }
-            QPushButton#SecondaryBtn:hover {
-                background-color: #383840;
-                color: #ffffff;
-            }
-        """ + TOOLTIP_QSS)
+        pal = get_active_palette()
+        self.setStyleSheet(_build_modal_dialog_qss(pal))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 20)
@@ -366,12 +319,12 @@ class ModernLinkDialog(QDialog):
 
         badge_lbl = QLabel(parent=self)
         badge_lbl.setFixedSize(36, 36)
-        link_icon = create_link_icon("#0a84ff", size=20)
+        link_icon = create_link_icon(pal.accent, size=20)
         badge_lbl.setPixmap(
             create_badge_pixmap(
                 link_icon,
-                bg_color="#1a2638",
-                border_color="#233b5d",
+                bg_color=pal.bg_surface,
+                border_color=pal.border_strong,
                 badge_size=36,
                 icon_size=20,
             )
@@ -483,56 +436,29 @@ class ModernConfirmDialog(QDialog):
         self.setFixedWidth(dialog_width)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
-        confirm_btn_bg = "#e03e3e" if is_destructive else "#4a4a56"
-        confirm_btn_hover = "#f04848" if is_destructive else "#5e5e6c"
+        pal = get_active_palette()
+        confirm_btn_bg = pal.danger if is_destructive else pal.accent
+        confirm_btn_hover = "#d32f2f" if is_destructive else pal.accent_hover
 
-        self.setStyleSheet(f"""
-            QDialog {{
-                background-color: #202024;
-                color: #f0f0f0;
-                border: 1px solid #36363c;
-                border-radius: 12px;
-            }}
-            QLabel {{
-                background-color: transparent !important;
-                background: transparent !important;
-                border: none !important;
-            }}
-            QLabel#TitleLabel {{
-                font-size: 16px;
-                font-weight: 600;
-                color: #ffffff;
-            }}
-            QLabel#MessageLabel {{
-                font-size: 13px;
-                color: #9c9ca4;
-                line-height: 1.45;
-            }}
-            QPushButton#ConfirmBtn {{
-                background-color: {confirm_btn_bg};
-                color: #ffffff;
-                font-weight: 600;
-                border: none;
-                border-radius: 7px;
-                padding: 9px 20px;
-                font-size: 13px;
-            }}
-            QPushButton#ConfirmBtn:hover {{
-                background-color: {confirm_btn_hover};
-            }}
-            QPushButton#SecondaryBtn {{
-                background-color: #2c2c32;
-                color: #d6d6dc;
-                border: 1px solid #3a3a42;
-                border-radius: 7px;
-                padding: 9px 18px;
-                font-size: 13px;
-            }}
-            QPushButton#SecondaryBtn:hover {{
-                background-color: #383840;
-                color: #ffffff;
-            }}
-        """ + TOOLTIP_QSS)
+        self.setStyleSheet(
+            _build_modal_dialog_qss(
+                pal,
+                f"""
+                QPushButton#ConfirmBtn {{
+                    background-color: {confirm_btn_bg};
+                    color: {pal.text_on_accent};
+                    font-weight: 600;
+                    border: none;
+                    border-radius: 7px;
+                    padding: 9px 20px;
+                    font-size: 13px;
+                }}
+                QPushButton#ConfirmBtn:hover {{
+                    background-color: {confirm_btn_hover};
+                }}
+                """,
+            )
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 20)
@@ -546,10 +472,12 @@ class ModernConfirmDialog(QDialog):
 
         badge_lbl = QLabel(parent=self)
         badge_lbl.setFixedSize(36, 36)
+        danger_bg = "#321b1e" if pal.is_dark else "#fdecec"
+        danger_border = "#522428" if pal.is_dark else "#f5b8b8"
         if custom_icon is not None:
             confirm_icon = custom_icon
-            bg_col = "#321b1e" if is_destructive else "#26262c"
-            border_col = "#522428" if is_destructive else "#3e3e48"
+            bg_col = danger_bg if is_destructive else pal.bg_surface
+            border_col = danger_border if is_destructive else pal.border_strong
             pm = create_badge_pixmap(
                 confirm_icon,
                 bg_color=bg_col,
@@ -558,20 +486,20 @@ class ModernConfirmDialog(QDialog):
                 icon_size=20,
             )
         elif is_destructive:
-            confirm_icon = create_trash_icon("#ff453a", size=20)
+            confirm_icon = create_trash_icon(pal.danger, size=20)
             pm = create_badge_pixmap(
                 confirm_icon,
-                bg_color="#321b1e",
-                border_color="#522428",
+                bg_color=danger_bg,
+                border_color=danger_border,
                 badge_size=36,
                 icon_size=20,
             )
         else:
-            confirm_icon = create_alert_icon("#d8d8de", size=20)
+            confirm_icon = create_alert_icon(pal.text_primary, size=20)
             pm = create_badge_pixmap(
                 confirm_icon,
-                bg_color="#26262c",
-                border_color="#3e3e48",
+                bg_color=pal.bg_surface,
+                border_color=pal.border_strong,
                 badge_size=36,
                 icon_size=20,
             )
@@ -699,69 +627,71 @@ class ModernColorDialog(QColorDialog):
             if "&" in lbl.text():
                 lbl.setText(lbl.text().replace("&", ""))
 
-        self.setStyleSheet("""
-            QColorDialog {
-                background-color: #242426;
-                border: 1px solid #38383a;
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QColorDialog {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 12px;
-            }
-            QLabel {
-                color: #d1d1d6;
+            }}
+            QLabel {{
+                color: {pal.text_secondary};
                 background: transparent !important;
                 font-size: 12px;
                 font-weight: 500;
-            }
-            QLineEdit, QSpinBox {
-                background-color: #1a1a1c;
-                color: #ffffff;
-                border: 1px solid #3a3a3c;
+            }}
+            QLineEdit, QSpinBox {{
+                background-color: {pal.bg_input};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 6px;
                 padding: 4px 6px;
                 font-size: 12px;
-                selection-background-color: #0a84ff;
-            }
-            QLineEdit:focus, QSpinBox:focus {
-                border: 1px solid #0a84ff;
-                background-color: #141416;
-            }
-            QSpinBox::up-button, QSpinBox::down-button {
-                background-color: #2c2c30;
+                selection-background-color: {pal.accent};
+                selection-color: {pal.text_on_accent};
+            }}
+            QLineEdit:focus, QSpinBox:focus {{
+                border: 1px solid {pal.accent};
+                background-color: {pal.bg_input_focus};
+            }}
+            QSpinBox::up-button, QSpinBox::down-button {{
+                background-color: {pal.bg_surface};
                 border: none;
                 width: 14px;
-            }
-            QSpinBox::up-button:hover, QSpinBox::down-button:hover {
-                background-color: #3a3a40;
-            }
-            QPushButton#ModernPrimaryBtn {
-                background-color: #0a84ff;
-                color: #ffffff;
-                border: 1px solid #0071e3;
+            }}
+            QSpinBox::up-button:hover, QSpinBox::down-button:hover {{
+                background-color: {pal.bg_hover};
+            }}
+            QPushButton#ModernPrimaryBtn {{
+                background-color: {pal.accent};
+                color: {pal.text_on_accent};
+                border: 1px solid {pal.accent_hover};
                 border-radius: 6px;
                 padding: 6px 18px;
                 font-size: 13px;
                 font-weight: 600;
                 min-width: 80px;
-            }
-            QPushButton#ModernPrimaryBtn:hover {
-                background-color: #0071e3;
-            }
-            QPushButton#ModernPrimaryBtn:pressed {
-                background-color: #005bb5;
-            }
-            QPushButton#ModernCancelBtn, QPushButton#ModernSecondaryBtn {
-                background-color: #323236;
-                color: #f2f2f7;
-                border: 1px solid #444448;
+            }}
+            QPushButton#ModernPrimaryBtn:hover {{
+                background-color: {pal.accent_hover};
+            }}
+            QPushButton#ModernPrimaryBtn:pressed {{
+                background-color: {pal.accent_hover};
+            }}
+            QPushButton#ModernCancelBtn, QPushButton#ModernSecondaryBtn {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 6px;
                 padding: 6px 16px;
                 font-size: 13px;
                 font-weight: 500;
                 min-width: 70px;
-            }
-            QPushButton#ModernCancelBtn:hover, QPushButton#ModernSecondaryBtn:hover {
-                background-color: #3e3e44;
-                border: 1px solid #55555c;
-            }
+            }}
+            QPushButton#ModernCancelBtn:hover, QPushButton#ModernSecondaryBtn:hover {{
+                background-color: {pal.bg_hover};
+                border: 1px solid {pal.text_dim};
+            }}
         """)
 
     @classmethod
@@ -795,64 +725,26 @@ class ModernMessageDialog(QDialog):
         self.setFixedWidth(420)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #202024;
-                color: #f0f0f0;
-                border: 1px solid #36363c;
-                border-radius: 12px;
-            }
-            QLabel {
-                background: transparent;
-                border: none;
-            }
-            QLabel#TitleLabel {
-                font-size: 16px;
-                font-weight: 600;
-                color: #ffffff;
-            }
-            QLabel#MessageLabel {
-                font-size: 13px;
-                color: #a0a0a8;
-                line-height: 1.4;
-            }
-            QPushButton#PrimaryBtn {
-                background-color: #0a84ff;
-                color: #ffffff;
-                font-weight: 600;
-                border: none;
-                border-radius: 7px;
-                padding: 9px 22px;
-                font-size: 13px;
-            }
-            QPushButton#PrimaryBtn:hover {
-                background-color: #0071e3;
-            }
-            QPushButton#ErrorPrimaryBtn {
-                background-color: #e03e3e;
-                color: #ffffff;
-                font-weight: 600;
-                border: none;
-                border-radius: 7px;
-                padding: 9px 22px;
-                font-size: 13px;
-            }
-            QPushButton#ErrorPrimaryBtn:hover {
-                background-color: #c93434;
-            }
-            QPushButton#SecondaryBtn {
-                background-color: #2c2c32;
-                color: #d6d6dc;
-                border: 1px solid #3a3a42;
-                border-radius: 7px;
-                padding: 9px 18px;
-                font-size: 13px;
-            }
-            QPushButton#SecondaryBtn:hover {
-                background-color: #383840;
-                color: #ffffff;
-            }
-        """ + TOOLTIP_QSS)
+        pal = get_active_palette()
+        self.setStyleSheet(
+            _build_modal_dialog_qss(
+                pal,
+                f"""
+                QPushButton#ErrorPrimaryBtn {{
+                    background-color: {pal.danger};
+                    color: {pal.text_on_accent};
+                    font-weight: 600;
+                    border: none;
+                    border-radius: 7px;
+                    padding: 9px 22px;
+                    font-size: 13px;
+                }}
+                QPushButton#ErrorPrimaryBtn:hover {{
+                    background-color: #c93434;
+                }}
+                """,
+            )
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 20)
@@ -866,20 +758,20 @@ class ModernMessageDialog(QDialog):
         badge_lbl = QLabel(parent=self)
         badge_lbl.setFixedSize(36, 36)
         if is_error:
-            msg_icon = create_alert_icon("#ff453a", size=20)
+            msg_icon = create_alert_icon(pal.danger, size=20)
             pm = create_badge_pixmap(
                 msg_icon,
-                bg_color="#321b1e",
-                border_color="#522428",
+                bg_color="#321b1e" if pal.is_dark else "#fdecec",
+                border_color="#522428" if pal.is_dark else "#f5b8b8",
                 badge_size=36,
                 icon_size=20,
             )
         else:
-            msg_icon = create_info_icon("#0a84ff", size=20)
+            msg_icon = create_info_icon(pal.accent, size=20)
             pm = create_badge_pixmap(
                 msg_icon,
-                bg_color="#1a2638",
-                border_color="#233b5d",
+                bg_color=pal.bg_surface,
+                border_color=pal.border_strong,
                 badge_size=36,
                 icon_size=20,
             )
@@ -995,103 +887,57 @@ class ModernExportDialog(QDialog):
         safe_title = "".join(c for c in note_title if c.isalnum() or c in (" ", "-", "_")).strip() or "Untitled"
         self._base_name = safe_title
 
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #202024;
-                color: #f0f0f0;
-                border: 1px solid #36363c;
-                border-radius: 12px;
-            }
-            QLabel {
-                background: transparent;
-                border: none;
-            }
-            QLabel#DialogTitle {
-                font-size: 17px;
-                font-weight: 600;
-                color: #ffffff;
-            }
-            QLabel#FieldLabel {
-                font-size: 12px;
-                font-weight: 600;
-                color: #8e8e96;
-                text-transform: uppercase;
-                letter-spacing: 0.5px;
-            }
-            QLineEdit#ExportInput {
-                background-color: #161619;
-                border: 1px solid #383840;
-                border-radius: 7px;
-                padding: 9px 12px;
-                color: #ffffff;
-                font-size: 13px;
-                selection-background-color: #0a84ff;
-            }
-            QLineEdit#ExportInput:focus {
-                border: 1px solid #0a84ff;
-                background-color: #1a1a1e;
-            }
-            QPushButton#FormatTabBtn {
-                background-color: #2c2c32;
-                color: #b0b0b8;
-                border: 1px solid #3a3a42;
-                border-radius: 6px;
-                padding: 7px 12px;
-                font-size: 12px;
-                font-weight: 500;
-            }
-            QPushButton#FormatTabBtn:hover {
-                background-color: #383840;
-                color: #ffffff;
-            }
-            QPushButton#FormatTabBtn:checked {
-                background-color: #0a84ff;
-                color: #ffffff;
-                border-color: #0a84ff;
-                font-weight: 600;
-            }
-            QPushButton#FolderChipBtn {
-                background-color: #24242a;
-                color: #c4c4cc;
-                border: 1px solid #383840;
-                border-radius: 5px;
-                padding: 5px 10px;
-                font-size: 12px;
-            }
-            QPushButton#FolderChipBtn:hover {
-                background-color: #32323a;
-                color: #ffffff;
-            }
-            QPushButton#FolderChipBtn:checked {
-                background-color: #363640;
-                color: #ffffff;
-                border-color: #0a84ff;
-            }
-            QPushButton#PrimaryExportBtn {
-                background-color: #0a84ff;
-                color: #ffffff;
-                font-weight: 600;
-                border: none;
-                border-radius: 7px;
-                padding: 9px 22px;
-                font-size: 13px;
-            }
-            QPushButton#PrimaryExportBtn:hover {
-                background-color: #0071e3;
-            }
-            QPushButton#CancelExportBtn {
-                background-color: #2c2c32;
-                color: #d6d6dc;
-                border: 1px solid #3a3a42;
-                border-radius: 7px;
-                padding: 9px 18px;
-                font-size: 13px;
-            }
-            QPushButton#CancelExportBtn:hover {
-                background-color: #383840;
-                color: #ffffff;
-            }
-        """ + TOOLTIP_QSS)
+        pal = get_active_palette()
+        self.setStyleSheet(
+            _build_modal_dialog_qss(
+                pal,
+                f"""
+                QLabel#FieldLabel {{
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: {pal.text_muted};
+                    text-transform: uppercase;
+                    letter-spacing: 0.5px;
+                }}
+                QPushButton#FormatTabBtn {{
+                    background-color: {pal.bg_surface};
+                    color: {pal.text_secondary};
+                    border: 1px solid {pal.border_strong};
+                    border-radius: 6px;
+                    padding: 7px 12px;
+                    font-size: 12px;
+                    font-weight: 500;
+                }}
+                QPushButton#FormatTabBtn:hover {{
+                    background-color: {pal.bg_hover};
+                    color: {pal.text_primary};
+                }}
+                QPushButton#FormatTabBtn:checked {{
+                    background-color: {pal.accent};
+                    color: {pal.text_on_accent};
+                    border-color: {pal.accent};
+                    font-weight: 600;
+                }}
+                QPushButton#FolderChipBtn {{
+                    background-color: {pal.bg_input};
+                    color: {pal.text_secondary};
+                    border: 1px solid {pal.border_strong};
+                    border-radius: 5px;
+                    padding: 5px 10px;
+                    font-size: 12px;
+                }}
+                QPushButton#FolderChipBtn:hover {{
+                    background-color: {pal.bg_hover};
+                    color: {pal.text_primary};
+                }}
+                QPushButton#FolderChipBtn:checked {{
+                    background-color: {pal.bg_selected};
+                    color: {pal.text_primary};
+                    border-color: {pal.accent};
+                }}
+                """,
+            )
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 20)
@@ -1104,12 +950,12 @@ class ModernExportDialog(QDialog):
 
         badge_lbl = QLabel(parent=self)
         badge_lbl.setFixedSize(36, 36)
-        exp_icon = create_export_icon("#0a84ff", size=20)
+        exp_icon = create_export_icon(pal.accent, size=20)
         badge_lbl.setPixmap(
             create_badge_pixmap(
                 exp_icon,
-                bg_color="#1a2638",
-                border_color="#233b5d",
+                bg_color=pal.bg_surface,
+                border_color=pal.border_strong,
                 badge_size=36,
                 icon_size=20,
             )

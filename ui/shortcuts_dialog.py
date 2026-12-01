@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 
 from utils.icons import create_badge_pixmap, create_close_icon, create_keyboard_icon, create_search_icon
 from utils.image_engine import capture_blurred_backdrop
-from ui.theme import TOOLTIP_QSS
+from ui.theme import get_active_palette, get_tooltip_qss
 
 
 SHORTCUT_GROUPS: List[Tuple[str, List[Tuple[str, str, List[str]]]]] = [
@@ -111,19 +111,20 @@ class KeyBadge(QLabel):
 
     def __init__(self, key_name: str, parent: Optional[QWidget] = None) -> None:
         super().__init__(key_name, parent)
+        pal = get_active_palette()
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setStyleSheet("""
-            QLabel {
-                background-color: #26262b;
-                color: #e5e5ea;
+        self.setStyleSheet(f"""
+            QLabel {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_primary};
                 font-family: monospace, "DejaVu Sans Mono", monospace;
                 font-size: 11px;
                 font-weight: 600;
-                border: 1px solid #3c3c46;
-                border-bottom: 2px solid #202026;
+                border: 1px solid {pal.border_strong};
+                border-bottom: 2px solid {pal.border_default};
                 border-radius: 4px;
                 padding: 2px 7px;
-            }
+            }}
         """)
 
 
@@ -146,12 +147,13 @@ class ShortcutRow(QWidget):
         info_layout.setContentsMargins(0, 0, 0, 0)
         info_layout.setSpacing(2)
 
+        pal = get_active_palette()
         self.lbl_title = QLabel(title, parent=self)
-        self.lbl_title.setStyleSheet("font-size: 13px; font-weight: 600; color: #f2f2f6;")
+        self.lbl_title.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {pal.text_primary};")
         info_layout.addWidget(self.lbl_title)
 
         self.lbl_desc = QLabel(description, parent=self)
-        self.lbl_desc.setStyleSheet("font-size: 11px; color: #8e8e93;")
+        self.lbl_desc.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
         info_layout.addWidget(self.lbl_desc)
 
         layout.addLayout(info_layout, 1)
@@ -162,20 +164,20 @@ class ShortcutRow(QWidget):
         for idx, k in enumerate(keys):
             if idx > 0:
                 plus_lbl = QLabel("+", parent=self)
-                plus_lbl.setStyleSheet("color: #636366; font-size: 11px; font-weight: 600;")
+                plus_lbl.setStyleSheet(f"color: {pal.text_dim}; font-size: 11px; font-weight: 600;")
                 keys_layout.addWidget(plus_lbl)
             keys_layout.addWidget(KeyBadge(k, parent=self))
 
         layout.addLayout(keys_layout, 0)
 
-        self.setStyleSheet("""
-            ShortcutRow {
+        self.setStyleSheet(f"""
+            ShortcutRow {{
                 background-color: transparent;
                 border-radius: 6px;
-            }
-            ShortcutRow:hover {
-                background-color: #28282e;
-            }
+            }}
+            ShortcutRow:hover {{
+                background-color: {pal.bg_hover};
+            }}
         """)
 
     def matches(self, query: str) -> bool:
@@ -213,7 +215,7 @@ class ModernShortcutsDialog(QDialog):
             QDialog {{
                 background-color: transparent;
             }}
-            {TOOLTIP_QSS}
+            {get_tooltip_qss()}
         """)
 
         if self.parent_win is None:
@@ -315,18 +317,26 @@ class ModernShortcutsDialog(QDialog):
 
     def paintEvent(self, event) -> None:
         """Paint blurred backdrop and lightweight card drop shadow."""
+        pal = get_active_palette()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         if self._blurred_pm is not None:
             painter.drawPixmap(self.rect(), self._blurred_pm)
         elif self.parent_win:
-            painter.fillRect(self.rect(), QColor(10, 10, 14, 190))
+            r, g, b = pal.scrim_rgb
+            painter.fillRect(self.rect(), QColor(r, g, b, 190))
         if hasattr(self, "card"):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 95))
-            shadow_r = QRectF(self.card.geometry()).adjusted(-4.0, 2.0, 4.0, 10.0)
-            painter.drawRoundedRect(shadow_r, 16.0, 16.0)
+            card_geo = QRectF(self.card.geometry())
+            if pal.is_dark:
+                painter.setBrush(QColor(0, 0, 0, 75))
+                painter.drawRoundedRect(card_geo.adjusted(-2.0, 2.0, 2.0, 7.0), 15.0, 15.0)
+            else:
+                painter.setBrush(QColor(0, 0, 0, 12))
+                painter.drawRoundedRect(card_geo.adjusted(-3.0, 1.0, 3.0, 6.0), 16.0, 16.0)
+                painter.setBrush(QColor(0, 0, 0, 20))
+                painter.drawRoundedRect(card_geo.adjusted(-1.0, 1.0, 1.0, 3.0), 15.0, 15.0)
         painter.end()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -340,6 +350,8 @@ class ModernShortcutsDialog(QDialog):
         super().mousePressEvent(event)
 
     def _init_ui(self) -> None:
+        pal = get_active_palette()
+        tip_qss = get_tooltip_qss(pal)
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -349,11 +361,11 @@ class ModernShortcutsDialog(QDialog):
         self.card.setFixedSize(800, 640)
         self.card.setStyleSheet(f"""
             QFrame#ShortcutsCard {{
-                background-color: #1c1c20;
-                border: 1px solid #3c3c46;
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 14px;
             }}
-            {TOOLTIP_QSS}
+            {tip_qss}
         """)
         outer_layout.addWidget(self.card)
 
@@ -366,8 +378,14 @@ class ModernShortcutsDialog(QDialog):
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(12)
 
-        kb_icon = create_keyboard_icon(color="#f2f2f6", size=20)
-        badge_pm = create_badge_pixmap(kb_icon, bg_color="#26262c", border_color="#3e3e48", badge_size=40, icon_size=20)
+        kb_icon = create_keyboard_icon(color=pal.text_primary, size=20)
+        badge_pm = create_badge_pixmap(
+            kb_icon,
+            bg_color=pal.bg_surface,
+            border_color=pal.border_strong,
+            badge_size=40,
+            icon_size=20,
+        )
         icon_label = QLabel(parent=self.card)
         icon_label.setPixmap(badge_pm)
         header_layout.addWidget(icon_label)
@@ -377,33 +395,33 @@ class ModernShortcutsDialog(QDialog):
         title_col.setSpacing(2)
 
         title_lbl = QLabel("Keyboard Shortcuts", parent=self.card)
-        title_lbl.setStyleSheet("font-size: 17px; font-weight: 700; color: #f2f2f6;")
+        title_lbl.setStyleSheet(f"font-size: 17px; font-weight: 700; color: {pal.text_primary};")
         title_col.addWidget(title_lbl)
 
         sub_lbl = QLabel("Master Markup Notes with quick keyboard actions", parent=self.card)
-        sub_lbl.setStyleSheet("font-size: 12px; color: #8e8e93;")
+        sub_lbl.setStyleSheet(f"font-size: 12px; color: {pal.text_muted};")
         title_col.addWidget(sub_lbl)
 
         header_layout.addLayout(title_col, 1)
 
         close_btn = QPushButton(parent=self.card)
         close_btn.setObjectName("IconButton")
-        close_btn.setIcon(create_close_icon(color="#8e8e93", size=14))
+        close_btn.setIcon(create_close_icon(color=pal.text_muted, size=14))
         close_btn.setFixedSize(30, 30)
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         close_btn.setToolTip("Close (Esc or Space)")
         close_btn.clicked.connect(self.reject)
         close_btn.setStyleSheet(f"""
             QPushButton {{
-                background-color: #242428;
-                border: 1px solid #383840;
+                background-color: {pal.bg_surface};
+                border: 1px solid {pal.border_strong};
                 border-radius: 6px;
             }}
             QPushButton:hover {{
-                background-color: #303038;
-                color: #ffffff;
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
             }}
-            {TOOLTIP_QSS}
+            {tip_qss}
         """)
         header_layout.addWidget(close_btn)
 
@@ -412,22 +430,22 @@ class ModernShortcutsDialog(QDialog):
         # 2. Search & Filter Bar
         self.search_edit = QLineEdit(parent=self.card)
         self.search_edit.setPlaceholderText("Search shortcuts (e.g. bold, link, delete, folder)...")
-        self.search_edit.addAction(create_search_icon(color="#7a7a82", size=14), QLineEdit.ActionPosition.LeadingPosition)
+        self.search_edit.addAction(create_search_icon(color=pal.text_muted, size=14), QLineEdit.ActionPosition.LeadingPosition)
         self.search_edit.textChanged.connect(self._on_search_changed)
         self.search_edit.installEventFilter(self)
-        self.search_edit.setStyleSheet("""
-            QLineEdit {
-                background-color: #24242a;
-                color: #f2f2f6;
+        self.search_edit.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: {pal.bg_input};
+                color: {pal.text_primary};
                 font-size: 13px;
-                border: 1px solid #3c3c46;
+                border: 1px solid {pal.border_strong};
                 border-radius: 8px;
                 padding: 8px 12px 8px 8px;
-            }
-            QLineEdit:focus {
-                border: 1px solid #63636e;
-                background-color: #282830;
-            }
+            }}
+            QLineEdit:focus {{
+                border: 1px solid {pal.accent};
+                background-color: {pal.bg_input_focus};
+            }}
         """)
         card_layout.addWidget(self.search_edit)
 
@@ -435,27 +453,27 @@ class ModernShortcutsDialog(QDialog):
         scroll = QScrollArea(parent=self.card)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("""
-            QScrollArea {
+        scroll.setStyleSheet(f"""
+            QScrollArea {{
                 background-color: transparent;
                 border: none;
-            }
-            QScrollBar:vertical {
+            }}
+            QScrollBar:vertical {{
                 background-color: transparent;
                 width: 6px;
                 margin: 0px;
-            }
-            QScrollBar::handle:vertical {
-                background-color: #3c3c44;
+            }}
+            QScrollBar::handle:vertical {{
+                background-color: {pal.bg_scrollbar};
                 min-height: 24px;
                 border-radius: 3px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background-color: #555560;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background-color: {pal.bg_scrollbar_hover};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
                 height: 0px;
-            }
+            }}
         """)
 
         container = QWidget()
@@ -470,16 +488,15 @@ class ModernShortcutsDialog(QDialog):
             group_layout.setContentsMargins(0, 0, 0, 0)
             group_layout.setSpacing(4)
 
-            # Group Header (Refined platinum/silver, no blue/indigo)
             group_header = QLabel(group_title.upper(), parent=group_widget)
-            group_header.setStyleSheet("""
-                QLabel {
-                    color: #c4c4cc;
+            group_header.setStyleSheet(f"""
+                QLabel {{
+                    color: {pal.text_muted};
                     font-size: 11px;
                     font-weight: 700;
                     letter-spacing: 0.8px;
                     padding-bottom: 2px;
-                }
+                }}
             """)
             group_layout.addWidget(group_header)
 
@@ -501,7 +518,7 @@ class ModernShortcutsDialog(QDialog):
         footer_layout = QHBoxLayout()
         footer_layout.setContentsMargins(0, 0, 0, 0)
         tip_lbl = QLabel("Tip: Press Space, Esc, or Enter to dismiss.", parent=self.card)
-        tip_lbl.setStyleSheet("font-size: 11px; color: #8e8e93;")
+        tip_lbl.setStyleSheet(f"font-size: 11px; color: {pal.text_muted}; background-color: transparent;")
         footer_layout.addWidget(tip_lbl)
         footer_layout.addStretch()
 
@@ -509,19 +526,19 @@ class ModernShortcutsDialog(QDialog):
         ok_btn.setFixedSize(74, 30)
         ok_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         ok_btn.clicked.connect(self.accept)
-        ok_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #2c2c32;
-                color: #e5e5ea;
+        ok_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_primary};
                 font-size: 12px;
                 font-weight: 600;
-                border: 1px solid #44444c;
+                border: 1px solid {pal.border_strong};
                 border-radius: 6px;
-            }
-            QPushButton:hover {
-                background-color: #383840;
-                color: #ffffff;
-            }
+            }}
+            QPushButton:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
         """)
         footer_layout.addWidget(ok_btn)
 

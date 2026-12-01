@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ui.theme import get_active_palette
 from utils.icons import draw_calendar_badge, draw_checkbox_badge
 
 
@@ -215,45 +216,46 @@ class SlashCommandPalette(QFrame):
         self.setWindowFlags(Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setObjectName("SlashCommandPalette")
         self.setFixedSize(300, 290)
-        self.setStyleSheet("""
-            QFrame#SlashCommandPalette {
-                background-color: #202022;
-                border: 1px solid #333336;
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QFrame#SlashCommandPalette {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 10px;
-            }
-            QLabel#FilterHeader {
-                color: #8e8e93;
+            }}
+            QLabel#FilterHeader {{
+                color: {pal.text_muted};
                 font-size: 11px;
                 font-weight: 500;
                 padding: 6px 12px 4px 12px;
-                border-bottom: 1px solid #2c2c2e;
-            }
-            QListWidget {
+                border-bottom: 1px solid {pal.border_subtle};
+            }}
+            QListWidget {{
                 background: transparent;
                 border: none;
                 outline: none;
                 padding: 4px;
-            }
-            QScrollBar:vertical {
+            }}
+            QScrollBar:vertical {{
                 border: none;
                 background: transparent;
                 width: 6px;
                 margin: 4px 2px 4px 0px;
-            }
-            QScrollBar::handle:vertical {
-                background: #48484a;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {pal.bg_scrollbar};
                 min-height: 20px;
                 border-radius: 3px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background: #636366;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: {pal.bg_scrollbar_hover};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
                 height: 0px;
-            }
-            QScrollBar:horizontal {
+            }}
+            QScrollBar:horizontal {{
                 height: 0px;
-            }
+            }}
         """)
 
         layout = QVBoxLayout(self)
@@ -286,13 +288,14 @@ class SlashCommandPalette(QFrame):
 
     def populate(self, query: str = "") -> None:
         """Filter and populate command items."""
+        pal = get_active_palette()
         self._filter_text = query.lower().strip()
         if self._filter_text:
             self.filter_label.setText(f"Filter: {self._filter_text}")
-            self.filter_label.setStyleSheet("color: #0a84ff; font-size: 11px; font-weight: 500; padding: 6px 12px 4px 12px; border-bottom: 1px solid #2c2c2e;")
+            self.filter_label.setStyleSheet(f"color: {pal.accent}; font-size: 11px; font-weight: 500; padding: 6px 12px 4px 12px; border-bottom: 1px solid {pal.border_subtle};")
         else:
             self.filter_label.setText("Basic blocks")
-            self.filter_label.setStyleSheet("color: #8e8e93; font-size: 11px; font-weight: 500; padding: 6px 12px 4px 12px; border-bottom: 1px solid #2c2c2e;")
+            self.filter_label.setStyleSheet(f"color: {pal.text_muted}; font-size: 11px; font-weight: 500; padding: 6px 12px 4px 12px; border-bottom: 1px solid {pal.border_subtle};")
 
         self.list_widget.clear()
 

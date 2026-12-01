@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Optional
 
 from PyQt6.QtCore import QEvent, QObject, Qt
-from PyQt6.QtWidgets import QAbstractButton, QApplication
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QComboBox, QMenu
 
 
 class ButtonCursorFilter(QObject):
-    """Global event filter ensuring all interactive buttons display PointingHandCursor on hover."""
+    """Global event filter ensuring interactive controls display PointingHandCursor on hover."""
 
     def eventFilter(self, watched: Optional[QObject], event: Optional[QEvent]) -> bool:
         if watched is not None and event is not None:
@@ -18,7 +18,7 @@ class ButtonCursorFilter(QObject):
                 QEvent.Type.Show,
                 QEvent.Type.Polish,
             ):
-                if isinstance(watched, QAbstractButton):
+                if isinstance(watched, (QAbstractButton, QComboBox, QMenu)):
                     if watched.cursor().shape() == Qt.CursorShape.ArrowCursor:
                         watched.setCursor(Qt.CursorShape.PointingHandCursor)
         return super().eventFilter(watched, event)

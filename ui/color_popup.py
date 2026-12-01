@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ui.theme import get_active_palette
+
 
 class ColorPickerPopup(QFrame):
     """Small floating popup modal offering independent text color and highlight color palettes."""
@@ -54,22 +56,23 @@ class ColorPickerPopup(QFrame):
         self.setObjectName("ColorPickerPopup")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        self.setStyleSheet("""
-            QFrame#ColorPickerPopup {
-                background-color: #202024;
-                border: 1px solid #36363a;
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QFrame#ColorPickerPopup {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 8px;
-            }
-            QLabel#ColorSectionHeader {
-                color: #8e8e93;
+            }}
+            QLabel#ColorSectionHeader {{
+                color: {pal.text_muted};
                 font-size: 10px;
                 font-weight: 700;
                 text-transform: uppercase;
                 letter-spacing: 0.5px;
                 margin-top: 1px;
                 margin-bottom: 2px;
-            }
-            QPushButton#ColorSwatchBtn {
+            }}
+            QPushButton#ColorSwatchBtn {{
                 border: 1px solid transparent;
                 border-radius: 4px;
                 min-width: 22px;
@@ -77,16 +80,16 @@ class ColorPickerPopup(QFrame):
                 min-height: 22px;
                 max-height: 22px;
                 padding: 0px;
-            }
-            QPushButton#ColorSwatchBtn:hover {
-                border: 1px solid #ffffff;
-            }
-            QFrame#HColorDivider {
-                background-color: #36363a;
+            }}
+            QPushButton#ColorSwatchBtn:hover {{
+                border: 1px solid {pal.text_primary};
+            }}
+            QFrame#HColorDivider {{
+                background-color: {pal.border_default};
                 height: 1px;
                 max-height: 1px;
                 margin: 4px 0px;
-            }
+            }}
         """)
 
         layout = QVBoxLayout(self)
@@ -107,7 +110,7 @@ class ColorPickerPopup(QFrame):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setStyleSheet(
-                f"QPushButton#ColorSwatchBtn {{ color: {display_c}; font-weight: bold; font-size: 12px; background-color: #2a2a30; }}"
+                f"QPushButton#ColorSwatchBtn {{ color: {display_c}; font-weight: bold; font-size: 12px; background-color: {pal.bg_surface}; }}"
             )
             btn.clicked.connect(lambda checked=False, c=hex_code: self._pick_text_color(c))
             row_text.addWidget(btn)
@@ -135,7 +138,7 @@ class ColorPickerPopup(QFrame):
             if display_c == "transparent":
                 btn.setText("×")
                 btn.setStyleSheet(
-                    "QPushButton#ColorSwatchBtn { color: #8e8e93; font-size: 14px; font-weight: bold; background-color: #2a2a30; }"
+                    f"QPushButton#ColorSwatchBtn {{ color: {pal.text_muted}; font-size: 14px; font-weight: bold; background-color: {pal.bg_surface}; }}"
                 )
             else:
                 btn.setStyleSheet(

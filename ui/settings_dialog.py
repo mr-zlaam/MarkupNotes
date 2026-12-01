@@ -184,6 +184,8 @@ class ModernComboBox(QComboBox):
         # Force Qt to use a standard QListView delegate to prevent unstyled native platform popups
         list_view = QListView(self)
         list_view.setObjectName("ModernComboListView")
+        list_view.setCursor(Qt.CursorShape.PointingHandCursor)
+        list_view.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
         self.setView(list_view)
         self._apply_combo_styles()
 
@@ -293,6 +295,10 @@ class ModernSettingsDialog(QDialog):
         self.parent_win = parent.window() if parent else None
         self._blurred_pm: Optional[QPixmap] = None
         self.setting_rows: List[SettingRow] = []
+        self._secondary_action_buttons: List[QPushButton] = []
+        self._spin_boxes: List[QSpinBox] = []
+        self._scroll_areas: List[QScrollArea] = []
+        self._category_icon_factories: List[Callable[[str, int], object]] = []
         self._deferred_update_timer = QTimer(self)
         self._deferred_update_timer.setSingleShot(True)
         self._deferred_update_timer.timeout.connect(self.settings_updated.emit)
@@ -361,75 +367,46 @@ class ModernSettingsDialog(QDialog):
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(12)
 
-        gear_icon = create_settings_icon(color="#f2f2f6", size=20)
-        badge_pm = create_badge_pixmap(gear_icon, bg_color="#24242c", border_color="#3c3c48", badge_size=40, icon_size=20)
-        icon_lbl = QLabel(parent=self.card)
-        icon_lbl.setPixmap(badge_pm)
-        header_layout.addWidget(icon_lbl)
+        self.icon_lbl = QLabel(parent=self.card)
+        header_layout.addWidget(self.icon_lbl)
 
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
 
-        title_lbl = QLabel("Settings", parent=self.card)
-        title_lbl.setStyleSheet("font-size: 17px; font-weight: 700; color: #f2f2f6;")
-        title_col.addWidget(title_lbl)
+        self.title_lbl = QLabel("Settings", parent=self.card)
+        title_col.addWidget(self.title_lbl)
 
-        sub_lbl = QLabel("Preferences and workspace configuration", parent=self.card)
-        sub_lbl.setStyleSheet("font-size: 12px; color: #8e8e93;")
-        title_col.addWidget(sub_lbl)
+        self.sub_lbl = QLabel("Preferences and workspace configuration", parent=self.card)
+        title_col.addWidget(self.sub_lbl)
         header_layout.addLayout(title_col, 1)
 
         # Search Bar
         self.search_edit = QLineEdit(parent=self.card)
         self.search_edit.setPlaceholderText("Search settings...")
-        self.search_edit.addAction(create_search_icon(color="#7a7a82", size=14), QLineEdit.ActionPosition.LeadingPosition)
+        self._search_icon_action = self.search_edit.addAction(
+            create_search_icon(color=get_active_palette().text_muted, size=14),
+            QLineEdit.ActionPosition.LeadingPosition,
+        )
         self.search_edit.setFixedWidth(240)
         self.search_edit.textChanged.connect(self._on_search_changed)
         self.search_edit.installEventFilter(self)
-        self.search_edit.setStyleSheet("""
-            QLineEdit {
-                background-color: #24242a;
-                color: #f2f2f6;
-                font-size: 12px;
-                border: 1px solid #3c3c46;
-                border-radius: 8px;
-                padding: 6px 10px 6px 6px;
-            }
-            QLineEdit:focus {
-                border: 1px solid #63636e;
-                background-color: #282830;
-            }
-        """)
         header_layout.addWidget(self.search_edit)
 
         # Close button
-        close_btn = QPushButton(parent=self.card)
-        close_btn.setIcon(create_close_icon(color="#8e8e93", size=14))
-        close_btn.setFixedSize(30, 30)
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setToolTip("Close (Esc or Space)")
-        close_btn.clicked.connect(self.accept)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: #242428;
-                border: 1px solid #383840;
-                border-radius: 6px;
-            }}
-            QPushButton:hover {{
-                background-color: #303038;
-            }}
-            {TOOLTIP_QSS}
-        """)
-        header_layout.addWidget(close_btn)
+        self.close_btn = QPushButton(parent=self.card)
+        self.close_btn.setFixedSize(30, 30)
+        self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_btn.setToolTip("Close (Esc or Space)")
+        self.close_btn.clicked.connect(self.accept)
+        header_layout.addWidget(self.close_btn)
         card_layout.addLayout(header_layout)
 
         # Divider line
-        divider = QFrame(parent=self.card)
-        divider.setFrameShape(QFrame.Shape.HLine)
-        divider.setFrameShadow(QFrame.Shadow.Plain)
-        divider.setStyleSheet("background-color: #282830; max-height: 1px;")
-        card_layout.addWidget(divider)
+        self.h_divider = QFrame(parent=self.card)
+        self.h_divider.setFrameShape(QFrame.Shape.HLine)
+        self.h_divider.setFrameShadow(QFrame.Shadow.Plain)
+        card_layout.addWidget(self.h_divider)
 
         # 3. Two-Column Body: Navigation Sidebar + Pages Stack
         body_layout = QHBoxLayout()
@@ -445,43 +422,22 @@ class ModernSettingsDialog(QDialog):
         nav_layout.setSpacing(4)
 
         self.category_buttons: List[QPushButton] = []
-        categories = [
-            ("General", create_sliders_icon("#9e9ea6", size=15), 0),
-            ("Editor", create_type_icon("#9e9ea6", size=15), 1),
-            ("Markdown", create_code_icon("#9e9ea6", size=15), 2),
-            ("Git & Backup", create_backup_icon("#9e9ea6", size=15), 3),
-            ("About", create_info_icon("#9e9ea6", size=15), 4),
+        self._category_icon_factories = [
+            create_sliders_icon,
+            create_type_icon,
+            create_code_icon,
+            create_backup_icon,
+            create_info_icon,
         ]
+        category_names = ["General", "Editor", "Markdown", "Git & Backup", "About"]
 
-        for name, icon, idx in categories:
+        for idx, (name, icon_fn) in enumerate(zip(category_names, self._category_icon_factories)):
             btn = QPushButton(name.replace("&", "&&"), parent=self.nav_sidebar)
-            btn.setIcon(icon)
+            btn.setIcon(icon_fn(get_active_palette().text_muted, size=15))
             btn.setIconSize(QSize(16, 16))
             btn.setCheckable(True)
             btn.setChecked(idx == 0)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet("""
-                QPushButton {
-                    text-align: left;
-                    padding: 8px 12px;
-                    font-size: 13px;
-                    font-weight: 500;
-                    color: #9e9ea6;
-                    background-color: transparent;
-                    border: 1px solid transparent;
-                    border-radius: 8px;
-                }
-                QPushButton:hover {
-                    background-color: #24242a;
-                    color: #e4e4ec;
-                }
-                QPushButton:checked {
-                    background-color: #2b2b32;
-                    color: #f4f4f8;
-                    border: 1px solid #42424e;
-                    font-weight: 600;
-                }
-            """)
             btn.clicked.connect(lambda checked, i=idx: self._on_category_clicked(i))
             nav_layout.addWidget(btn)
             self.category_buttons.append(btn)
@@ -490,10 +446,9 @@ class ModernSettingsDialog(QDialog):
         body_layout.addWidget(self.nav_sidebar)
 
         # Vertical Divider
-        v_divider = QFrame(parent=self.card)
-        v_divider.setFrameShape(QFrame.Shape.VLine)
-        v_divider.setStyleSheet("background-color: #282830; max-width: 1px;")
-        body_layout.addWidget(v_divider)
+        self.v_divider = QFrame(parent=self.card)
+        self.v_divider.setFrameShape(QFrame.Shape.VLine)
+        body_layout.addWidget(self.v_divider)
 
         # Right Content Area (Stacked Widget with Scrollable Category Pages)
         self.stack = QStackedWidget(parent=self.card)
@@ -513,49 +468,20 @@ class ModernSettingsDialog(QDialog):
         footer_layout.setContentsMargins(0, 0, 0, 0)
         footer_layout.setSpacing(10)
 
-        open_cfg_btn = QPushButton("Open settings.json", parent=self.card)
-        open_cfg_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        open_cfg_btn.setStyleSheet("""
-            QPushButton {
-                background-color: transparent;
-                color: #8e8e93;
-                border: 1px solid #363640;
-                border-radius: 6px;
-                padding: 6px 12px;
-                font-size: 12px;
-            }
-            QPushButton:hover {
-                background-color: #24242a;
-                color: #e0e0e6;
-                border-color: #484854;
-            }
-        """)
-        open_cfg_btn.clicked.connect(self._open_config_file)
-        footer_layout.addWidget(open_cfg_btn)
+        self.open_cfg_btn = QPushButton("Open settings.json", parent=self.card)
+        self.open_cfg_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_cfg_btn.clicked.connect(self._open_config_file)
+        footer_layout.addWidget(self.open_cfg_btn)
 
         footer_layout.addStretch()
 
-        done_btn = QPushButton("Done", parent=self.card)
-        done_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        done_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #32323a;
-                color: #f2f2f6;
-                border: 1px solid #484854;
-                border-radius: 6px;
-                padding: 6px 20px;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #3e3e48;
-                border-color: #646472;
-            }
-        """)
-        done_btn.clicked.connect(self.accept)
-        footer_layout.addWidget(done_btn)
+        self.done_btn = QPushButton("Done", parent=self.card)
+        self.done_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.done_btn.clicked.connect(self.accept)
+        footer_layout.addWidget(self.done_btn)
 
         card_layout.addLayout(footer_layout)
+        self._apply_dialog_theme()
 
     def _create_scroll_page(self) -> Tuple[QScrollArea, QVBoxLayout]:
         """Create a standard scrollable container for a settings page."""
@@ -563,31 +489,7 @@ class ModernSettingsDialog(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("""
-            QScrollArea {
-                background-color: transparent;
-                border: none;
-            }
-            QScrollBar:horizontal {
-                height: 0px;
-            }
-            QScrollBar:vertical {
-                background-color: transparent;
-                width: 6px;
-                margin: 0px;
-            }
-            QScrollBar::handle:vertical {
-                background-color: #3a3a44;
-                min-height: 24px;
-                border-radius: 3px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background-color: #555562;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0px;
-            }
-        """)
+        self._scroll_areas.append(scroll)
 
         container = QWidget()
         container.setStyleSheet("background-color: transparent;")
@@ -675,8 +577,8 @@ class ModernSettingsDialog(QDialog):
         # 4. Clear Folder and Note Color Overrides (moved from Appearance)
         clear_colors_btn = QPushButton("Reset Custom Colors")
         clear_colors_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        clear_colors_btn.setStyleSheet("background-color: #282830; color: #e0e0e6; border: 1px solid #3c3c46; border-radius: 6px; padding: 5px 12px; font-size: 12px;")
         clear_colors_btn.clicked.connect(self._on_clear_custom_colors)
+        self._secondary_action_buttons.append(clear_colors_btn)
         num_folders = len(cfg.appearance.folder_colors)
         num_notes = len(cfg.appearance.note_colors)
         desc = f"{num_folders} folder overrides, {num_notes} note color overrides active"
@@ -687,36 +589,20 @@ class ModernSettingsDialog(QDialog):
         # 4. Open Notes Folder
         open_folder_btn = QPushButton("Reveal in File Manager")
         open_folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        open_folder_btn.setStyleSheet("background-color: #282830; color: #e0e0e6; border: 1px solid #3c3c46; border-radius: 6px; padding: 5px 12px; font-size: 12px;")
         open_folder_btn.clicked.connect(self._reveal_notes_folder)
+        self._secondary_action_buttons.append(open_folder_btn)
         r4 = SettingRow("Notes Storage Folder", str(get_default_notes_dir()), open_folder_btn)
         layout.addWidget(r4)
         self.setting_rows.append(r4)
 
         # 5. Restore Factory Defaults
-        factory_reset_btn = QPushButton("Reset to Defaults")
-        factory_reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        factory_reset_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #2e1a1a;
-                color: #ff8580;
-                border: 1px solid #5a2828;
-                border-radius: 6px;
-                padding: 6px 14px;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #3e2222;
-                color: #ffa09c;
-                border-color: #7a3535;
-            }
-        """)
-        factory_reset_btn.clicked.connect(self._reset_to_defaults)
+        self.factory_reset_btn = QPushButton("Reset to Defaults")
+        self.factory_reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.factory_reset_btn.clicked.connect(self._reset_to_defaults)
         r5 = SettingRow(
             "Restore Factory Defaults",
             "Reset all settings, editor typography, layout sizes, and appearance colors to initial factory state as if opening Markup Notes for the first time",
-            factory_reset_btn,
+            self.factory_reset_btn,
         )
         layout.addWidget(r5)
         self.setting_rows.append(r5)
@@ -734,25 +620,7 @@ class ModernSettingsDialog(QDialog):
         size_spin.setRange(10, 32)
         size_spin.setValue(cfg.editor.font_size)
         size_spin.setSuffix(" px")
-        size_spin.setStyleSheet("""
-            QSpinBox {
-                background-color: #24242a;
-                color: #f2f2f6;
-                border: 1px solid #3c3c46;
-                border-radius: 6px;
-                padding: 4px 8px;
-                font-size: 13px;
-                min-width: 90px;
-            }
-            QSpinBox:hover {
-                background-color: #2a2a32;
-                border-color: #50505c;
-            }
-            QSpinBox:focus {
-                border-color: #70707e;
-                background-color: #282830;
-            }
-        """)
+        self._spin_boxes.append(size_spin)
         size_spin.valueChanged.connect(self._on_font_size_changed)
         r1 = SettingRow("Font Size", "Base font size for markdown editor content (default 12 px)", size_spin)
         layout.addWidget(r1)
@@ -774,25 +642,7 @@ class ModernSettingsDialog(QDialog):
         pad_spin.setSingleStep(4)
         pad_spin.setValue(getattr(cfg.editor, "horizontal_padding", 36))
         pad_spin.setSuffix(" px")
-        pad_spin.setStyleSheet("""
-            QSpinBox {
-                background-color: #24242a;
-                color: #f2f2f6;
-                border: 1px solid #3c3c46;
-                border-radius: 6px;
-                padding: 4px 8px;
-                font-size: 13px;
-                min-width: 90px;
-            }
-            QSpinBox:hover {
-                background-color: #2a2a32;
-                border-color: #50505c;
-            }
-            QSpinBox:focus {
-                border-color: #70707e;
-                background-color: #282830;
-            }
-        """)
+        self._spin_boxes.append(pad_spin)
         pad_spin.valueChanged.connect(self._on_horizontal_padding_changed)
         r_pad = SettingRow("Horizontal Padding", "Left and right side margins of the editor canvas (default 36 px)", pad_spin)
         layout.addWidget(r_pad)
@@ -904,10 +754,10 @@ class ModernSettingsDialog(QDialog):
 
         # 3. Git Status Info
         notes_git_dir = get_default_notes_dir() / ".git"
-        git_status_text = "Initialized (Active)" if notes_git_dir.exists() else "Not initialized"
-        status_lbl = QLabel(git_status_text)
-        status_lbl.setStyleSheet("color: #30d158; font-weight: 600; font-size: 12px;" if notes_git_dir.exists() else "color: #8e8e93; font-size: 12px;")
-        r2 = SettingRow("Local Git Repository", str(notes_git_dir), status_lbl)
+        self._git_initialized = notes_git_dir.exists()
+        git_status_text = "Initialized (Active)" if self._git_initialized else "Not initialized"
+        self.git_status_lbl = QLabel(git_status_text)
+        r2 = SettingRow("Local Git Repository", str(notes_git_dir), self.git_status_lbl)
         layout.addWidget(r2)
         self.setting_rows.append(r2)
 
@@ -919,17 +769,16 @@ class ModernSettingsDialog(QDialog):
         scroll, layout = self._create_scroll_page()
 
         # 1. Application Info
-        version_lbl = QLabel("v0.2.0")
-        version_lbl.setStyleSheet("color: #e0e0e8; font-weight: 600; font-size: 13px;")
-        r1 = SettingRow("Markup Notes Version", "Native high-performance Markdown note-taking app", version_lbl)
+        self.version_lbl = QLabel("v0.2.0")
+        r1 = SettingRow("Markup Notes Version", "Native high-performance Markdown note-taking app", self.version_lbl)
         layout.addWidget(r1)
         self.setting_rows.append(r1)
 
         # 2. Shortcuts Dialog Launcher
         shortcuts_btn = QPushButton("View Shortcuts (Ctrl+/)")
         shortcuts_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        shortcuts_btn.setStyleSheet("background-color: #282830; color: #e0e0e6; border: 1px solid #3c3c46; border-radius: 6px; padding: 5px 12px; font-size: 12px;")
         shortcuts_btn.clicked.connect(self._launch_shortcuts_dialog)
+        self._secondary_action_buttons.append(shortcuts_btn)
         r2 = SettingRow("Keyboard Shortcuts Cheatsheet", "Complete reference of all editor and navigation keybindings", shortcuts_btn)
         layout.addWidget(r2)
         self.setting_rows.append(r2)
@@ -943,8 +792,17 @@ class ModernSettingsDialog(QDialog):
 
     def _on_category_clicked(self, index: int) -> None:
         """Switch active page in the stacked widget."""
+        pal = get_active_palette()
         for i, btn in enumerate(self.category_buttons):
-            btn.setChecked(i == index)
+            checked = i == index
+            btn.setChecked(checked)
+            if i < len(self._category_icon_factories):
+                btn.setIcon(
+                    self._category_icon_factories[i](
+                        pal.text_primary if checked else pal.text_muted,
+                        size=15,
+                    )
+                )
         self.stack.setCurrentIndex(index)
 
     def _on_search_changed(self, text: str) -> None:
@@ -1006,8 +864,8 @@ class ModernSettingsDialog(QDialog):
         # Defer signal emission so QComboBox popup finishes hidePopup() before QSS repolish
         self._deferred_update_timer.start(0)
 
-    def refresh_theme(self) -> None:
-        """Re-apply active ThemePalette colors to the Settings dialog and its controls live."""
+    def _apply_dialog_theme(self) -> None:
+        """Apply active ThemePalette colors to all dialog chrome, navigation, and controls."""
         pal = get_active_palette()
         tip_qss = get_tooltip_qss(pal)
         self.setStyleSheet(f"QDialog {{ background-color: transparent; }} {tip_qss}")
@@ -1020,6 +878,22 @@ class ModernSettingsDialog(QDialog):
                 }}
                 {tip_qss}
             """)
+        if hasattr(self, "icon_lbl"):
+            gear_icon = create_settings_icon(color=pal.text_primary, size=20)
+            badge_pm = create_badge_pixmap(
+                gear_icon,
+                bg_color=pal.bg_surface,
+                border_color=pal.border_strong,
+                badge_size=40,
+                icon_size=20,
+            )
+            self.icon_lbl.setPixmap(badge_pm)
+        if hasattr(self, "title_lbl"):
+            self.title_lbl.setStyleSheet(f"font-size: 17px; font-weight: 700; color: {pal.text_primary};")
+        if hasattr(self, "sub_lbl"):
+            self.sub_lbl.setStyleSheet(f"font-size: 12px; color: {pal.text_muted};")
+        if hasattr(self, "_search_icon_action"):
+            self._search_icon_action.setIcon(create_search_icon(color=pal.text_muted, size=14))
         if hasattr(self, "search_edit"):
             self.search_edit.setStyleSheet(f"""
                 QLineEdit {{
@@ -1035,6 +909,172 @@ class ModernSettingsDialog(QDialog):
                     background-color: {pal.bg_input_focus};
                 }}
             """)
+        if hasattr(self, "close_btn"):
+            self.close_btn.setIcon(create_close_icon(color=pal.text_muted, size=14))
+            self.close_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {pal.bg_surface};
+                    border: 1px solid {pal.border_strong};
+                    border-radius: 6px;
+                }}
+                QPushButton:hover {{
+                    background-color: {pal.bg_hover};
+                }}
+                {tip_qss}
+            """)
+        if hasattr(self, "h_divider"):
+            self.h_divider.setStyleSheet(f"background-color: {pal.border_default}; max-height: 1px;")
+        if hasattr(self, "v_divider"):
+            self.v_divider.setStyleSheet(f"background-color: {pal.border_default}; max-width: 1px;")
+        nav_qss = f"""
+            QPushButton {{
+                text-align: left;
+                padding: 8px 12px;
+                font-size: 13px;
+                font-weight: 500;
+                color: {pal.text_muted};
+                background-color: transparent;
+                border: 1px solid transparent;
+                border-radius: 8px;
+            }}
+            QPushButton:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton:checked {{
+                background-color: {pal.bg_selected};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
+                font-weight: 600;
+            }}
+        """
+        for btn, icon_fn in zip(self.category_buttons, self._category_icon_factories):
+            btn.setIcon(icon_fn(pal.text_primary if btn.isChecked() else pal.text_muted, size=15))
+            btn.setStyleSheet(nav_qss)
+        scroll_qss = f"""
+            QScrollArea {{
+                background-color: transparent;
+                border: none;
+            }}
+            QScrollBar:horizontal {{
+                height: 0px;
+            }}
+            QScrollBar:vertical {{
+                background-color: transparent;
+                width: 6px;
+                margin: 0px;
+            }}
+            QScrollBar::handle:vertical {{
+                background-color: {pal.bg_scrollbar};
+                min-height: 24px;
+                border-radius: 3px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background-color: {pal.bg_scrollbar_hover};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0px;
+            }}
+        """
+        for scroll in self._scroll_areas:
+            scroll.setStyleSheet(scroll_qss)
+        secondary_btn_qss = f"""
+            QPushButton {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
+                border-radius: 6px;
+                padding: 5px 12px;
+                font-size: 12px;
+            }}
+            QPushButton:hover {{
+                background-color: {pal.bg_hover};
+                border-color: {pal.text_dim};
+            }}
+        """
+        for btn in self._secondary_action_buttons:
+            btn.setStyleSheet(secondary_btn_qss)
+        if hasattr(self, "factory_reset_btn"):
+            danger_bg = "rgba(255, 69, 58, 0.14)" if pal.is_dark else "rgba(255, 59, 48, 0.10)"
+            danger_hover = "rgba(255, 69, 58, 0.24)" if pal.is_dark else "rgba(255, 59, 48, 0.18)"
+            self.factory_reset_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {danger_bg};
+                    color: {pal.danger};
+                    border: 1px solid {pal.danger};
+                    border-radius: 6px;
+                    padding: 6px 14px;
+                    font-size: 12px;
+                    font-weight: 600;
+                }}
+                QPushButton:hover {{
+                    background-color: {danger_hover};
+                }}
+            """)
+        spin_qss = f"""
+            QSpinBox {{
+                background-color: {pal.bg_input};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
+                border-radius: 6px;
+                padding: 4px 8px;
+                font-size: 13px;
+                min-width: 90px;
+            }}
+            QSpinBox:hover {{
+                background-color: {pal.bg_hover};
+                border-color: {pal.text_dim};
+            }}
+            QSpinBox:focus {{
+                border-color: {pal.accent};
+                background-color: {pal.bg_input_focus};
+            }}
+        """
+        for spin in self._spin_boxes:
+            spin.setStyleSheet(spin_qss)
+        if hasattr(self, "git_status_lbl"):
+            if getattr(self, "_git_initialized", False):
+                self.git_status_lbl.setStyleSheet(f"color: {pal.success}; font-weight: 600; font-size: 12px;")
+            else:
+                self.git_status_lbl.setStyleSheet(f"color: {pal.text_muted}; font-size: 12px;")
+        if hasattr(self, "version_lbl"):
+            self.version_lbl.setStyleSheet(f"color: {pal.text_primary}; font-weight: 600; font-size: 13px;")
+        if hasattr(self, "open_cfg_btn"):
+            self.open_cfg_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: transparent;
+                    color: {pal.text_muted};
+                    border: 1px solid {pal.border_strong};
+                    border-radius: 6px;
+                    padding: 6px 12px;
+                    font-size: 12px;
+                }}
+                QPushButton:hover {{
+                    background-color: {pal.bg_hover};
+                    color: {pal.text_primary};
+                    border-color: {pal.text_dim};
+                }}
+            """)
+        if hasattr(self, "done_btn"):
+            self.done_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {pal.bg_surface};
+                    color: {pal.text_primary};
+                    border: 1px solid {pal.border_strong};
+                    border-radius: 6px;
+                    padding: 6px 20px;
+                    font-size: 12px;
+                    font-weight: 600;
+                }}
+                QPushButton:hover {{
+                    background-color: {pal.bg_hover};
+                    border-color: {pal.text_dim};
+                }}
+            """)
+
+    def refresh_theme(self) -> None:
+        """Re-apply active ThemePalette colors to the Settings dialog and its controls live."""
+        self._apply_dialog_theme()
         for row in self.setting_rows:
             row._apply_row_styles()
         for combo in self.findChildren(ModernComboBox):
@@ -1202,20 +1242,26 @@ class ModernSettingsDialog(QDialog):
 
     def paintEvent(self, event: QEvent) -> None:
         """Paint blurred backdrop and lightweight card drop shadow."""
+        pal = get_active_palette()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         if self._blurred_pm is not None:
             painter.drawPixmap(self.rect(), self._blurred_pm)
-        elif self.parent_win:
-            painter.fillRect(self.rect(), QColor(10, 10, 14, 190))
         else:
-            painter.fillRect(self.rect(), QColor(12, 12, 14, 210))
+            r, g, b = pal.scrim_rgb
+            painter.fillRect(self.rect(), QColor(r, g, b, 190 if self.parent_win else 210))
         if hasattr(self, "card"):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 95))
-            shadow_r = QRectF(self.card.geometry()).adjusted(-4.0, 2.0, 4.0, 10.0)
-            painter.drawRoundedRect(shadow_r, 16.0, 16.0)
+            card_geo = QRectF(self.card.geometry())
+            if pal.is_dark:
+                painter.setBrush(QColor(0, 0, 0, 75))
+                painter.drawRoundedRect(card_geo.adjusted(-2.0, 2.0, 2.0, 7.0), 15.0, 15.0)
+            else:
+                painter.setBrush(QColor(0, 0, 0, 12))
+                painter.drawRoundedRect(card_geo.adjusted(-3.0, 1.0, 3.0, 6.0), 16.0, 16.0)
+                painter.setBrush(QColor(0, 0, 0, 20))
+                painter.drawRoundedRect(card_geo.adjusted(-1.0, 1.0, 1.0, 3.0), 15.0, 15.0)
         painter.end()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:

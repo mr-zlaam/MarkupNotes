@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ui.theme import get_active_palette
 from utils.icons import (
     create_chevron_icon,
     create_close_icon,
@@ -64,47 +65,48 @@ class FindReplaceBar(QFrame):
         self.setObjectName("FindReplaceBar")
         self._replace_visible: bool = False
 
+        pal = get_active_palette()
         shadow = QGraphicsDropShadowEffect(self)
         shadow.setBlurRadius(16)
-        shadow.setColor(QColor(0, 0, 0, 160))
+        shadow.setColor(QColor(0, 0, 0, 160 if pal.is_dark else 45))
         shadow.setOffset(0, 4)
         self.setGraphicsEffect(shadow)
 
-        self.setStyleSheet("""
-            QFrame#FindReplaceBar {
-                background-color: #202024;
-                border: 1px solid #36363c;
+        self.setStyleSheet(f"""
+            QFrame#FindReplaceBar {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 8px;
-            }
-            QLineEdit#SearchLineEdit {
-                background-color: #161618;
-                color: #f0f0f4;
-                border: 1px solid #323238;
+            }}
+            QLineEdit#SearchLineEdit {{
+                background-color: {pal.bg_input};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 5px;
                 padding: 4px 7px;
                 font-size: 12px;
-            }
-            QLineEdit#SearchLineEdit:focus {
-                border: 1px solid #0a84ff;
-                background-color: #1a1a1e;
-            }
-            QPushButton#SearchIconBtn {
+            }}
+            QLineEdit#SearchLineEdit:focus {{
+                border: 1px solid {pal.accent};
+                background-color: {pal.bg_input_focus};
+            }}
+            QPushButton#SearchIconBtn {{
                 background-color: transparent;
                 border: none;
                 border-radius: 4px;
                 padding: 2px;
                 min-width: 22px;
                 min-height: 22px;
-            }
-            QPushButton#SearchIconBtn:hover {
-                background-color: #2c2c32;
-            }
-            QPushButton#SearchIconBtn:pressed {
-                background-color: #383842;
-            }
-            QPushButton#SearchToggleBtn {
+            }}
+            QPushButton#SearchIconBtn:hover {{
+                background-color: {pal.bg_hover};
+            }}
+            QPushButton#SearchIconBtn:pressed {{
+                background-color: {pal.bg_selected};
+            }}
+            QPushButton#SearchToggleBtn {{
                 background-color: transparent;
-                color: #8e8e94;
+                color: {pal.text_muted};
                 border: 1px solid transparent;
                 border-radius: 4px;
                 font-size: 11px;
@@ -112,45 +114,45 @@ class FindReplaceBar(QFrame):
                 min-width: 24px;
                 min-height: 22px;
                 padding: 0px 4px;
-            }
-            QPushButton#SearchToggleBtn:hover {
-                background-color: #2c2c32;
-                color: #e0e0e4;
-            }
-            QPushButton#SearchToggleBtn:checked {
-                background-color: #0a84ff;
-                color: #ffffff;
-                border: 1px solid #0a84ff;
-            }
-            QPushButton#SearchActionBtn {
-                background-color: #28282e;
-                color: #e2e2e6;
-                border: 1px solid #383840;
+            }}
+            QPushButton#SearchToggleBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#SearchToggleBtn:checked {{
+                background-color: {pal.accent};
+                color: {pal.text_on_accent};
+                border: 1px solid {pal.accent};
+            }}
+            QPushButton#SearchActionBtn {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 4px;
                 font-size: 11px;
                 font-weight: 500;
                 padding: 3px 10px;
                 min-height: 22px;
-            }
-            QPushButton#SearchActionBtn:hover {
-                background-color: #36363e;
-                color: #ffffff;
-            }
-            QPushButton#SearchActionBtn:pressed {
-                background-color: #0a84ff;
-                color: #ffffff;
-            }
-            QPushButton#SearchActionBtn:disabled {
-                color: #55555c;
-                border-color: #26262a;
-                background-color: #1c1c20;
-            }
-            QLabel#MatchCountLabel {
-                color: #8e8e94;
+            }}
+            QPushButton#SearchActionBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#SearchActionBtn:pressed {{
+                background-color: {pal.accent};
+                color: {pal.text_on_accent};
+            }}
+            QPushButton#SearchActionBtn:disabled {{
+                color: {pal.text_dim};
+                border-color: {pal.border_subtle};
+                background-color: {pal.bg_window};
+            }}
+            QLabel#MatchCountLabel {{
+                color: {pal.text_muted};
                 font-size: 11px;
                 min-width: 48px;
                 padding: 0 4px;
-            }
+            }}
         """)
 
         main_layout = QVBoxLayout(self)
