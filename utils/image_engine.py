@@ -30,6 +30,13 @@ IMAGE_LINE_RE = re.compile(
     r'^\s*!\[([^\]]*)\]\(\s*(?:<([^>\n]+)>|([^\s)\n]+))(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)\s*$'
 )
 
+# Matches any Markdown image link (standalone or inline) for reference scanning
+IMAGE_REF_RE = re.compile(
+    r'!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^\s)\n]+))(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)'
+)
+
+_NOTE_SCAN_EXTENSIONS = frozenset({".md", ".markdown", ".mdown", ".mkd"})
+
 
 @dataclass(slots=True)
 class ImageRegion:
@@ -307,3 +314,124 @@ def blur_pixmap(pixmap: QPixmap, radius: float = 18.0) -> QPixmap:
     finally:
         painter.end()
     return result
+
+
+def extract_local_image_refs(markdown_text: str) -> Set[str]:
+    """Extract normalized relative local image paths referenced in Markdown text."""
+    refs: Set[str] = set()
+    if "![" not in markdown_text:
+        return refs
+    for match in IMAGE_REF_RE.finditer(markdown_text):
+        raw_src = (match.group(1) or match.group(2) or "").strip()
+        if not raw_src:
+            continue
+        lower = raw_src.lower()
+        if lower.startswith(("http://", "https://", "data:")):
+            continue
+        decoded = unquote(raw_src).replace("\\", "/")
+        if decoded.startswith("./"):
+            decoded = decoded[2:]
+        if decoded:
+            refs.add(decoded)
+    return refs
+
+
+def cleanup_orphaned_images(
+    note_path: Path,
+    removed_refs: Set[str],
+    trash_root: Optional[Path] = None,
+) -> List[Path]:
+    """Move unreferenced image files removed from `note_path` out of `<note_dir>/images/` into `.trash`.
+
+    Only files strictly inside `<note_dir>/images/` that are no longer referenced by any
+    Markdown note in `<note_dir>` are removed. Returns the list of original paths cleaned up.
+    """
+    if not removed_refs:
+        return []
+
+    note_dir = note_path.parent
+    images_dir = note_dir / "images"
+    if not images_dir.is_dir():
+        return []
+
+    try:
+        resolved_images_dir = images_dir.resolve()
+    except OSError:
+        return []
+
+    # Resolve candidate files strictly inside <note_dir>/images/
+    candidates: List[Path] = []
+    seen_resolved: Set[Path] = set()
+    for ref in removed_refs:
+        raw_candidate = Path(ref)
+        if raw_candidate.is_absolute():
+            continue
+        full_candidate = note_dir / raw_candidate
+        try:
+            resolved = full_candidate.resolve()
+        except OSError:
+            continue
+        if resolved in seen_resolved:
+            continue
+        if resolved_images_dir not in resolved.parents:
+            continue
+        if resolved.is_file():
+            seen_resolved.add(resolved)
+            candidates.append(resolved)
+
+    if not candidates:
+        return []
+
+    # Collect all local image targets still referenced by ANY Markdown note in note_dir
+    referenced_resolved: Set[Path] = set()
+    try:
+        sibling_entries = list(note_dir.iterdir())
+    except OSError:
+        return []
+
+    for entry in sibling_entries:
+        if not entry.is_file() or entry.suffix.lower() not in _NOTE_SCAN_EXTENSIONS:
+            continue
+        try:
+            content = entry.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for ref in extract_local_image_refs(content):
+            p = Path(ref)
+            if p.is_absolute():
+                continue
+            try:
+                referenced_resolved.add((note_dir / p).resolve())
+            except OSError:
+                continue
+
+    cleaned: List[Path] = []
+    trash_images_dir = (trash_root / ".trash" / "images") if trash_root is not None else None
+
+    for candidate in candidates:
+        if candidate in referenced_resolved:
+            continue
+        try:
+            if trash_images_dir is not None:
+                trash_images_dir.mkdir(parents=True, exist_ok=True)
+                dest = trash_images_dir / candidate.name
+                counter = 1
+                while dest.exists():
+                    dest = trash_images_dir / f"{candidate.stem}_{counter}{candidate.suffix}"
+                    counter += 1
+                shutil.move(str(candidate), str(dest))
+            else:
+                candidate.unlink()
+            cleaned.append(candidate)
+        except OSError:
+            continue
+
+    # Remove empty images/ directory if all images inside it were cleaned up
+    if cleaned:
+        try:
+            if images_dir.is_dir() and not any(images_dir.iterdir()):
+                images_dir.rmdir()
+        except OSError:
+            pass
+
+    return cleaned

@@ -68,7 +68,9 @@ from utils.exporter import export_note_to_html, export_note_to_pdf
 from utils.image_engine import (
     SUPPORTED_IMAGE_EXTENSIONS,
     ImageRegion,
+    cleanup_orphaned_images,
     copy_pasted_image_file,
+    extract_local_image_refs,
     get_cached_image_pixmap,
     get_image_card_dimensions,
     load_full_image,
@@ -4448,6 +4450,7 @@ class EditorPanel(QWidget):
         self._load_generation_id: int = 0
         self._pending_load_note: Optional[Note] = None
         self._deferred_large_note: Optional[Note] = None
+        self._session_image_refs: Set[str] = set()
         self._pending_restore_state: Optional[Tuple[Path, int, int]] = None
         self._is_loading_note: bool = False
         self._load_pool = QThreadPool()
@@ -4558,7 +4561,7 @@ class EditorPanel(QWidget):
         self.editor.word_wrap_toggled.connect(self.word_wrap_toggled.emit)
         self.editor.focus_received.connect(self.focus_received.emit)
         self.editor.pin_active_note_requested.connect(self.pin_active_note_requested.emit)
-        self.editor.image_pasted.connect(self.image_pasted.emit)
+        self.editor.image_pasted.connect(self._on_editor_image_pasted_internal)
         self.editor.external_files_dropped.connect(self.external_files_dropped.emit)
 
         # In-note Find & Replace Bar
@@ -5100,6 +5103,7 @@ class EditorPanel(QWidget):
         else:
             self._active_cached_path = None
 
+        self._session_image_refs = extract_local_image_refs(cleaned_content)
         self.update_meta(note)
         self._update_word_count()
 
@@ -5140,8 +5144,36 @@ class EditorPanel(QWidget):
         self.editor.setReadOnly(False)
         self.meta_label.setText("Could not load note")
 
+    def _on_editor_image_pasted_internal(self) -> None:
+        """Track newly pasted image refs in this editing session and forward signal."""
+        self._session_image_refs |= extract_local_image_refs(self.editor.toPlainText())
+        self.image_pasted.emit()
+
+    def cleanup_removed_images(self) -> List[Path]:
+        """Trash orphaned image files removed from the active note since it was opened."""
+        if (
+            self._current_note is None
+            or self._is_loading_note
+            or self._deferred_large_note is not None
+            or not self._session_image_refs
+        ):
+            return []
+        current_refs = extract_local_image_refs(self.editor.toPlainText())
+        removed_refs = self._session_image_refs - current_refs
+        if not removed_refs:
+            return []
+        cleaned = cleanup_orphaned_images(
+            self._current_note.path,
+            removed_refs,
+            trash_root=self.editor._vault_root,
+        )
+        self._session_image_refs = current_refs
+        return cleaned
+
     def load_note(self, note: Optional[Note]) -> None:
         """Load note markdown using the LRU QTextDocument cache or async loader for >= 500 KB files."""
+        if self._current_note is not None and (note is None or note.path != self._current_note.path):
+            self.cleanup_removed_images()
         self._load_generation_id += 1
         gen_id = self._load_generation_id
         self._save_active_viewport_state()
@@ -5165,6 +5197,7 @@ class EditorPanel(QWidget):
         if note is None:
             self._pending_restore_state = None
             self._active_cached_path = None
+            self._session_image_refs = set()
             self.export_btn.setEnabled(False)
             self.title_edit.blockSignals(True)
             self.title_edit.setText("")
@@ -5222,6 +5255,7 @@ class EditorPanel(QWidget):
                 self.editor.blockSignals(False)
 
                 self._active_cached_path = note.path
+                self._session_image_refs = extract_local_image_refs(self.editor.toPlainText())
                 self.update_meta(note)
                 self._update_word_count()
                 if hasattr(self, "find_replace_bar") and self.find_replace_bar.isVisible() and self.find_replace_bar.find_input.text():

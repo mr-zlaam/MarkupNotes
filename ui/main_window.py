@@ -1978,6 +1978,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         """Ensure any pending note edits, session state, and window geometry are persisted before exit."""
         self.flush_pending_save()
+        self.editor.cleanup_removed_images()
         self._capture_session_state(persist=False)
         if not self.isMaximized():
             self.config.window.width = self.width()

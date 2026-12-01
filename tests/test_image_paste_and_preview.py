@@ -328,6 +328,60 @@ class TestImagePasteAndPreview(unittest.TestCase):
             menu.deleteLater()
             editor.deleteLater()
 
+    def test_orphan_image_cleanup_on_note_switch_preserves_shared_and_undoable_images(self) -> None:
+        """Removing image refs trashes unreferenced files on note switch while keeping shared files safe."""
+        from core.note import Note
+        from ui.editor import EditorPanel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "Work"
+            img_dir = folder / "images"
+            img_dir.mkdir(parents=True)
+
+            # Create two images: orphan.png (only in NoteA) and shared.png (in both NoteA and NoteB)
+            orphan_img = img_dir / "orphan.png"
+            shared_img = img_dir / "shared.png"
+            img = QImage(40, 40, QImage.Format.Format_ARGB32)
+            img.fill(QColor("#ff9f0a"))
+            self.assertTrue(img.save(str(orphan_img), "PNG"))
+            self.assertTrue(img.save(str(shared_img), "PNG"))
+
+            note_a_path = folder / "NoteA.md"
+            note_b_path = folder / "NoteB.md"
+            note_a_path.write_text(
+                "# Note A\n![Orphan](images/orphan.png)\n![Shared](images/shared.png)\n",
+                encoding="utf-8",
+            )
+            note_b_path.write_text(
+                "# Note B\n![Shared](images/shared.png)\n",
+                encoding="utf-8",
+            )
+
+            widget = EditorPanel()
+            widget.editor._vault_root = root
+            note_a = Note.from_file(note_a_path, load_content=True)
+            note_b = Note.from_file(note_b_path, load_content=True)
+            widget.load_note(note_a)
+            app.processEvents()
+
+            # Remove both image lines from Note A while editing
+            widget.editor.setPlainText("# Note A\nAll images removed\n")
+            note_a_path.write_text("# Note A\nAll images removed\n", encoding="utf-8")
+            # While still on Note A, files remain on disk so Ctrl+Z still works
+            self.assertTrue(orphan_img.is_file())
+            self.assertTrue(shared_img.is_file())
+
+            # Switching to Note B triggers cleanup: orphan.png moves to .trash/images, shared.png stays!
+            widget.load_note(note_b)
+            app.processEvents()
+
+            self.assertFalse(orphan_img.exists())
+            self.assertTrue((root / ".trash" / "images" / "orphan.png").is_file())
+            self.assertTrue(shared_img.is_file())
+
+            widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
