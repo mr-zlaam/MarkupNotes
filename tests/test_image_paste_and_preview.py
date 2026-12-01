@@ -306,10 +306,10 @@ class TestImagePasteAndPreview(unittest.TestCase):
             app.processEvents()
             self.assertIsNone(editor._image_lightbox)
 
-            # 2. Right-click context menu has Copy Image, Preview Full Size, and Edit Markdown
+            # 2. Right-click context menu has Copy Image, Preview Full Size, Resize Image, and Edit Markdown
             menu = editor._build_image_context_menu(ir)
             action_labels = [a.text() for a in menu.actions() if not a.isSeparator()]
-            self.assertEqual(action_labels, ["Copy Image", "Preview Full Size", "Edit Markdown"])
+            self.assertEqual(action_labels, ["Copy Image", "Preview Full Size", "Resize Image", "Edit Markdown"])
 
             # Trigger Copy Image action from context menu
             QApplication.clipboard().clear()
@@ -381,6 +381,100 @@ class TestImagePasteAndPreview(unittest.TestCase):
             self.assertTrue(shared_img.is_file())
 
             widget.deleteLater()
+
+    def test_image_drag_resize_presets_and_html_export(self) -> None:
+        """Verify dragging the right-edge handle, context menu presets, Reset to Auto, and HTML export."""
+        from PyQt6.QtCore import QEvent, QPointF, Qt
+        from PyQt6.QtGui import QMouseEvent
+        from utils.exporter import _convert_markdown_to_styled_html
+        from utils.image_engine import parse_image_alt_dimensions, set_markdown_image_width
+
+        # 1. Pure parser & rewriter helpers
+        self.assertEqual(parse_image_alt_dimensions("Shot|320"), ("Shot", 320, None))
+        self.assertEqual(parse_image_alt_dimensions("Shot|320x200"), ("Shot", 320, 200))
+        self.assertEqual(
+            set_markdown_image_width("![Shot](images/s.png)", 260),
+            "![Shot|260](images/s.png)",
+        )
+        self.assertEqual(
+            set_markdown_image_width("![Shot|260](images/s.png)", None),
+            "![Shot](images/s.png)",
+        )
+
+        # 2. Dragging right-edge resize handle updates Markdown width without opening lightbox
+        with tempfile.TemporaryDirectory() as tmp:
+            note_dir = Path(tmp) / "Resize"
+            img_dir = note_dir / "images"
+            img_dir.mkdir(parents=True)
+            img_path = img_dir / "box.png"
+            src = QImage(400, 200, QImage.Format.Format_ARGB32)
+            src.fill(QColor("#30d158"))
+            self.assertTrue(src.save(str(img_path), "PNG"))
+
+            editor = MarkdownEditor()
+            editor._note_dir = note_dir
+            editor._vault_root = Path(tmp)
+            editor.resize(800, 500)
+            editor.setPlainText("# Header\n![Box](images/box.png)\nAfter")
+            editor.show()
+            app.processEvents()
+
+            pm = QPixmap(editor.size())
+            editor.render(pm)
+            app.processEvents()
+            img_rect, ir = editor._image_card_rects[1]
+            self.assertAlmostEqual(img_rect.width(), 400.0, delta=2.0)
+
+            # Grab right-edge resize handle and drag left by 150px -> width ~250px
+            handle_pt = QPointF(img_rect.right() - 4.0, img_rect.center().y())
+            press = QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                handle_pt,
+                handle_pt,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            editor.mousePressEvent(press)
+            self.assertIsNone(editor._image_lightbox)
+            self.assertIsNotNone(editor._image_resize_drag)
+
+            drag_pt = QPointF(handle_pt.x() - 150.0, handle_pt.y())
+            move = QMouseEvent(
+                QEvent.Type.MouseMove,
+                drag_pt,
+                drag_pt,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            editor.mouseMoveEvent(move)
+
+            release = QMouseEvent(
+                QEvent.Type.MouseButtonRelease,
+                drag_pt,
+                drag_pt,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            editor.mouseReleaseEvent(release)
+            app.processEvents()
+
+            # Persisted in Markdown as ![Box|250](images/box.png) and stays in preview mode
+            self.assertEqual(editor.toPlainText().splitlines()[1], "![Box|250](images/box.png)")
+            self.assertEqual(editor.textCursor().blockNumber(), 0)
+
+            # Reset to Auto strips |250
+            editor._set_image_region_width(1, None)
+            app.processEvents()
+            self.assertEqual(editor.toPlainText().splitlines()[1], "![Box](images/box.png)")
+
+            # 3. HTML/PDF export honors |250 width attribute
+            html = _convert_markdown_to_styled_html("Export", "![Box|250](images/box.png)")
+            self.assertIn('width="250"', html)
+
+            editor.deleteLater()
 
 
 if __name__ == "__main__":

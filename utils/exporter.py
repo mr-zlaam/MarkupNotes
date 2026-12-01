@@ -9,6 +9,8 @@ from typing import Optional
 from PyQt6.QtCore import QMarginsF
 from PyQt6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
 
+from utils.image_engine import parse_image_alt_dimensions
+
 logger = logging.getLogger(__name__)
 
 PDF_STYLE = """
@@ -271,6 +273,20 @@ def _convert_markdown_to_styled_html(
         rf'<li class="task-item checked" style="list-style-type: none; margin-left: -12px; margin-bottom: 4px; color: {dimmed_color};">{img_checked}',
         html,
     )
+
+    # Convert Obsidian-style alt="Image|320" or alt="Image|320x200" into HTML width/height attributes
+    def _apply_img_dim(match: re.Match) -> str:
+        tag = match.group(0)
+        alt_val = match.group(1)
+        clean_alt, custom_w, custom_h = parse_image_alt_dimensions(alt_val)
+        if custom_w is None:
+            return tag
+        dims = f' width="{custom_w}"'
+        if custom_h is not None:
+            dims += f' height="{custom_h}"'
+        return tag.replace(f'alt="{alt_val}"', f'alt="{clean_alt}"{dims}', 1)
+
+    html = re.sub(r'<img\b[^>]*\balt="([^"]*\|[^"]*)"[^>]*>', _apply_img_dim, html)
 
     return html
 

@@ -27,8 +27,11 @@ SUPPORTED_IMAGE_EXTENSIONS = frozenset({
 
 # Matches standalone Markdown image lines: ![alt](path) or ![alt](<path with spaces> "title")
 IMAGE_LINE_RE = re.compile(
-    r'^\s*!\[([^\]]*)\]\(\s*(?:<([^>\n]+)>|([^\s)\n]+))(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)\s*$'
+    r'^(\s*)!\[([^\]]*)\]\(\s*(?:<([^>\n]+)>|([^\s)\n]+))(\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)\s*$'
 )
+
+# Matches Obsidian-style dimension suffix in alt text: "alt|320" or "alt|320x200" or "|320"
+IMAGE_ALT_DIM_RE = re.compile(r'^(.*?)\|(\d{2,4})(?:x(\d{2,4}))?\s*$')
 
 # Matches any Markdown image link (standalone or inline) for reference scanning
 IMAGE_REF_RE = re.compile(
@@ -36,6 +39,39 @@ IMAGE_REF_RE = re.compile(
 )
 
 _NOTE_SCAN_EXTENSIONS = frozenset({".md", ".markdown", ".mdown", ".mkd"})
+
+
+def parse_image_alt_dimensions(raw_alt: str) -> Tuple[str, Optional[int], Optional[int]]:
+    """Parse Obsidian-style 'alt|width' or 'alt|widthxheight' into (clean_alt, width, height)."""
+    m = IMAGE_ALT_DIM_RE.match(raw_alt.strip())
+    if not m:
+        return raw_alt.strip(), None, None
+    clean_alt = m.group(1).strip()
+    width = int(m.group(2))
+    height = int(m.group(3)) if m.group(3) else None
+    return clean_alt, width, height
+
+
+def set_markdown_image_width(line: str, width: Optional[int]) -> Optional[str]:
+    """Rewrite a standalone Markdown image line with a custom '|width' suffix (or reset when width is None)."""
+    m = IMAGE_LINE_RE.match(line)
+    if not m:
+        return None
+    indent = m.group(1) or ""
+    raw_alt = m.group(2) or ""
+    angle_src = m.group(3)
+    plain_src = m.group(4)
+    title_part = m.group(5) or ""
+
+    clean_alt, _, _ = parse_image_alt_dimensions(raw_alt)
+    if width is not None:
+        clamped = max(80, min(2000, int(round(width))))
+        new_alt = f"{clean_alt}|{clamped}" if clean_alt else f"|{clamped}"
+    else:
+        new_alt = clean_alt
+
+    src_token = f"<{angle_src}>" if angle_src is not None else (plain_src or "")
+    return f"{indent}![{new_alt}]({src_token}{title_part})"
 
 
 @dataclass(slots=True)
@@ -46,6 +82,8 @@ class ImageRegion:
     end_block: int
     alt_text: str
     raw_src: str
+    custom_width: Optional[int] = None
+    custom_height: Optional[int] = None
 
 
 def find_image_regions(
@@ -62,8 +100,8 @@ def find_image_regions(
             if "![" in text:
                 m = IMAGE_LINE_RE.match(text)
                 if m:
-                    alt_text = m.group(1).strip()
-                    raw_src = (m.group(2) or m.group(3) or "").strip()
+                    alt_text, custom_w, custom_h = parse_image_alt_dimensions(m.group(2) or "")
+                    raw_src = (m.group(3) or m.group(4) or "").strip()
                     if raw_src:
                         regions.append(
                             ImageRegion(
@@ -71,6 +109,8 @@ def find_image_regions(
                                 end_block=bn,
                                 alt_text=alt_text,
                                 raw_src=raw_src,
+                                custom_width=custom_w,
+                                custom_height=custom_h,
                             )
                         )
         block = block.next()
@@ -170,6 +210,8 @@ def get_image_card_dimensions(
     pixmap: Optional[QPixmap],
     avail_w: float,
     ui_scale: float = 1.0,
+    custom_width: Optional[float] = None,
+    custom_height: Optional[float] = None,
 ) -> Tuple[float, float]:
     """Compute logical (width, height) for rendering an image preview card."""
     max_w = max(180.0, min(avail_w, round(680.0 * ui_scale)))
@@ -180,6 +222,15 @@ def get_image_card_dimensions(
 
     pw = float(pixmap.width())
     ph = float(pixmap.height())
+
+    if custom_width is not None and custom_width > 0:
+        min_w = round(80.0 * ui_scale)
+        target_w = max(float(min_w), min(avail_w, float(custom_width) * ui_scale))
+        if custom_height is not None and custom_height > 0:
+            target_h = max(round(36.0 * ui_scale), float(custom_height) * ui_scale)
+        else:
+            target_h = max(round(36.0 * ui_scale), target_w * (ph / pw))
+        return float(round(target_w)), float(round(target_h))
 
     scale = 1.0
     if pw > max_w:
@@ -199,8 +250,10 @@ def render_image_card(
     alt_text: str,
     raw_src: str,
     ui_scale: float = 1.0,
+    show_resize_handle: bool = False,
+    active_width_badge: Optional[int] = None,
 ) -> None:
-    """Paint a crisp rounded image preview or a subtle missing-image placeholder."""
+    """Paint a crisp rounded image preview, optional right-edge resize handle, or missing placeholder."""
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
@@ -216,6 +269,35 @@ def render_image_card(
         painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(rect, radius, radius)
+
+        if show_resize_handle and rect.height() >= 32.0:
+            handle_w = round(5.0 * ui_scale, 1)
+            handle_h = min(rect.height() * 0.45, round(42.0 * ui_scale, 1))
+            handle_h = max(round(18.0 * ui_scale, 1), handle_h)
+            hx = rect.right() - handle_w - round(5.0 * ui_scale, 1)
+            hy = rect.top() + (rect.height() - handle_h) / 2.0
+            h_rect = QRectF(hx, hy, handle_w, handle_h)
+            painter.setPen(QPen(QColor(255, 255, 255, 190), 1.0))
+            painter.setBrush(QColor(20, 20, 24, 200))
+            painter.drawRoundedRect(h_rect, handle_w / 2.0, handle_w / 2.0)
+
+        if active_width_badge is not None:
+            badge_text = f"{active_width_badge} px"
+            badge_font = QFont(painter.font())
+            badge_font.setPointSize(max(8, int(round(9 * ui_scale))))
+            badge_font.setBold(True)
+            painter.setFont(badge_font)
+            fm = painter.fontMetrics()
+            bw = fm.horizontalAdvance(badge_text) + round(14.0 * ui_scale)
+            bh = fm.height() + round(6.0 * ui_scale)
+            bx = max(rect.left() + 6.0, rect.right() - bw - round(8.0 * ui_scale))
+            by = max(rect.top() + 6.0, rect.bottom() - bh - round(8.0 * ui_scale))
+            b_rect = QRectF(bx, by, float(bw), float(bh))
+            painter.setPen(QPen(QColor(255, 255, 255, 45), 1.0))
+            painter.setBrush(QColor(18, 18, 22, 220))
+            painter.drawRoundedRect(b_rect, round(5.0 * ui_scale, 1), round(5.0 * ui_scale, 1))
+            painter.setPen(QColor("#f5f5f7"))
+            painter.drawText(b_rect, int(Qt.AlignmentFlag.AlignCenter), badge_text)
     else:
         painter.setPen(QPen(QColor("#3a3a40"), 1.0))
         painter.setBrush(QColor(36, 36, 40, 220))

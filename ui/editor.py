@@ -76,6 +76,7 @@ from utils.image_engine import (
     load_full_image,
     render_image_card,
     save_pasted_image,
+    set_markdown_image_width,
 )
 from utils.paths import (
     classify_dropped_local_paths,
@@ -355,6 +356,8 @@ class MarkdownEditor(QTextEdit):
 
         # Markdown image preview interaction state & lightbox overlay
         self._image_card_rects: dict[int, tuple[QRectF, ImageRegion]] = {}
+        self._hovered_image_block: Optional[int] = None
+        self._image_resize_drag: Optional[tuple[int, float, float, float]] = None  # (block, start_x, start_w, live_w)
         self._image_lightbox: Optional[ImageLightboxOverlay] = None
 
         # Floating text format bubble toolbar (Notion-style inline formatting)
@@ -1439,7 +1442,18 @@ class MarkdownEditor(QTextEdit):
                             note_dir=self._note_dir,
                             root_dir=self._vault_root,
                         )
-                        _, img_h = get_image_card_dimensions(pix, avail_w, ui_scale=scale)
+                        custom_w: Optional[float] = ir.custom_width
+                        custom_h: Optional[float] = ir.custom_height
+                        if self._image_resize_drag is not None and self._image_resize_drag[0] == ir.start_block:
+                            custom_w = self._image_resize_drag[3]
+                            custom_h = None
+                        _, img_h = get_image_card_dimensions(
+                            pix,
+                            avail_w,
+                            ui_scale=scale,
+                            custom_width=custom_w,
+                            custom_height=custom_h,
+                        )
                         inactive_image_blocks[ir.start_block] = (
                             float(img_h + round(12.0 * scale)),
                             True,
@@ -1827,6 +1841,44 @@ class MarkdownEditor(QTextEdit):
             self.setFocus()
             self.viewport().update()
 
+    def _image_resize_handle_rect(self, img_rect: QRectF, scale: float = 1.0) -> QRectF:
+        """Return the right-edge hit zone for drag-resizing a rendered Markdown image card."""
+        hit_w = max(14.0, round(16.0 * scale))
+        return QRectF(
+            img_rect.right() - hit_w,
+            img_rect.top(),
+            hit_w + 4.0,
+            img_rect.height(),
+        )
+
+    def _set_image_region_width(self, block_num: int, width: Optional[int]) -> bool:
+        """Persist a custom width (or reset to auto when None) into the image's Markdown line."""
+        block = self.document().findBlockByNumber(block_num)
+        if not block.isValid():
+            return False
+        updated_line = set_markdown_image_width(block.text(), width)
+        if updated_line is None or updated_line == block.text():
+            return False
+
+        orig_cur = self.textCursor()
+        orig_pos = orig_cur.position()
+        edit_cur = QTextCursor(block)
+        edit_cur.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+        edit_cur.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        edit_cur.beginEditBlock()
+        try:
+            edit_cur.insertText(updated_line)
+        finally:
+            edit_cur.endEditBlock()
+
+        # Keep user's caret position untouched so the image stays in rendered preview mode
+        doc_len = max(0, self.document().characterCount() - 1)
+        restored = QTextCursor(self.document())
+        restored.setPosition(max(0, min(doc_len, orig_pos)))
+        self.setTextCursor(restored)
+        self._schedule_margin_update(blocks={block_num})
+        return True
+
     def _build_image_context_menu(self, ir: ImageRegion) -> ModernContextMenu:
         """Build a styled right-click context menu for rendered Markdown image cards."""
         menu = ModernContextMenu(parent=self)
@@ -1835,6 +1887,25 @@ class MarkdownEditor(QTextEdit):
 
         preview_act = menu.addAction(create_eye_icon("#e5e5ea", size=14), "Preview Full Size")
         preview_act.triggered.connect(lambda _checked=False, region=ir: self._open_image_lightbox(region))
+
+        resize_menu = ModernContextMenu(parent=menu)
+        resize_menu.setTitle("Resize Image")
+        for label, px in (
+            ("Small (250 px)", 250),
+            ("Medium (450 px)", 450),
+            ("Large (650 px)", 650),
+        ):
+            act = resize_menu.addAction(label)
+            act.triggered.connect(
+                lambda _checked=False, bn=ir.start_block, w=px: self._set_image_region_width(bn, w)
+            )
+        resize_menu.addSeparator()
+        reset_act = resize_menu.addAction("Reset to Auto")
+        reset_act.setEnabled(ir.custom_width is not None or ir.custom_height is not None)
+        reset_act.triggered.connect(
+            lambda _checked=False, bn=ir.start_block: self._set_image_region_width(bn, None)
+        )
+        menu.addMenu(resize_menu)
 
         menu.addSeparator()
 
@@ -2508,12 +2579,27 @@ class MarkdownEditor(QTextEdit):
                 note_dir=self._note_dir,
                 root_dir=self._vault_root,
             )
-            img_w, img_h = get_image_card_dimensions(pix, avail_w, ui_scale=scale)
+            is_resizing = (
+                self._image_resize_drag is not None
+                and self._image_resize_drag[0] == ir.start_block
+            )
+            custom_w: Optional[float] = self._image_resize_drag[3] if is_resizing else ir.custom_width
+            custom_h: Optional[float] = None if is_resizing else ir.custom_height
+            img_w, img_h = get_image_card_dimensions(
+                pix,
+                avail_w,
+                ui_scale=scale,
+                custom_width=custom_w,
+                custom_height=custom_h,
+            )
             expected_h = float(img_h + round(12.0 * scale))
             img_bf = b_img.blockFormat()
             if (
-                img_bf.lineHeightType() != QTextBlockFormat.LineHeightTypes.FixedHeight.value
-                or abs(img_bf.lineHeight() - expected_h) > 1.0
+                not is_resizing
+                and (
+                    img_bf.lineHeightType() != QTextBlockFormat.LineHeightTypes.FixedHeight.value
+                    or abs(img_bf.lineHeight() - expected_h) > 1.0
+                )
             ):
                 mismatched_card_blocks.add(ir.start_block)
             img_top = block_vp_top + round(6.0 * scale)
@@ -2530,6 +2616,8 @@ class MarkdownEditor(QTextEdit):
                 ir.alt_text,
                 ir.raw_src,
                 ui_scale=scale,
+                show_resize_handle=(is_resizing or self._hovered_image_block == ir.start_block),
+                active_width_badge=(int(round(self._image_resize_drag[3])) if is_resizing else None),
             )
 
             if has_sel and (ir.start_block <= sel_end_b and ir.end_block >= sel_start_b):
@@ -3199,6 +3287,19 @@ class MarkdownEditor(QTextEdit):
         pos = event.position()
         active_bn = self.highlighter.active_block_number
 
+        # Handle active image drag-to-resize
+        if self._image_resize_drag is not None:
+            bn, start_x, start_w, _ = self._image_resize_drag
+            scale = getattr(self, "ui_scale", 1.0) or 1.0
+            avail_w = max(200.0, float(self.viewport().width() - 2 * self._horizontal_padding))
+            max_logical_w = max(80.0, avail_w / scale)
+            live_w = max(80.0, min(max_logical_w, start_w + (pos.x() - start_x) / scale))
+            self._image_resize_drag = (bn, start_x, start_w, live_w)
+            self.viewport().setCursor(Qt.CursorShape.SizeHorCursor)
+            self._schedule_margin_update(blocks={bn})
+            self.viewport().update()
+            return
+
         # Handle active scrollbar dragging
         if self._scrollbar_drag is not None:
             kind, block_id, start_x, start_s, max_s, track_w, thumb_w = self._scrollbar_drag
@@ -3336,6 +3437,26 @@ class MarkdownEditor(QTextEdit):
                 f"Click to watch: {label}\nDouble-click to edit source",
                 self.viewport(),
             )
+            return
+
+        # Inactive Markdown image card hover (show right-edge resize handle + cursor)
+        hit_img = self._image_at_pos(pos)
+        hovered_img_bn = hit_img[1].start_block if hit_img is not None else None
+        if hovered_img_bn != self._hovered_image_block:
+            self._hovered_image_block = hovered_img_bn
+            self.viewport().update()
+        if hit_img is not None:
+            img_rect, _ = hit_img
+            if self._image_resize_handle_rect(img_rect, scale).contains(pos):
+                self.viewport().setCursor(Qt.CursorShape.SizeHorCursor)
+                QToolTip.showText(
+                    event.globalPosition().toPoint(),
+                    "Drag to resize image",
+                    self.viewport(),
+                )
+            else:
+                self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+                QToolTip.hideText()
             return
 
         # Inactive preview card hover
@@ -3512,10 +3633,17 @@ class MarkdownEditor(QTextEdit):
                     self._open_url(vr.url)
                     return
 
-            # 5.7 Click on Image Card -> open full-size blurred lightbox preview
+            # 5.7 Click on Image Card -> start drag-resize on right handle, or open blurred lightbox
             hit_img = self._image_at_pos(pos)
             if hit_img is not None:
-                _, ir = hit_img
+                img_rect, ir = hit_img
+                scale = getattr(self, "ui_scale", 1.0) or 1.0
+                if self._image_resize_handle_rect(img_rect, scale).contains(pos):
+                    start_w = float(ir.custom_width) if ir.custom_width else (img_rect.width() / scale)
+                    self._image_resize_drag = (ir.start_block, pos.x(), start_w, start_w)
+                    self.viewport().setCursor(Qt.CursorShape.SizeHorCursor)
+                    self.viewport().update()
+                    return
                 self._open_image_lightbox(ir)
                 return
 
@@ -3546,12 +3674,20 @@ class MarkdownEditor(QTextEdit):
         super().mouseDoubleClickEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        """Finish any active scrollbar dragging or touch scrolling."""
+        """Finish any active image resize, scrollbar dragging, or touch scrolling."""
         if is_touch_event(event):
             self._on_touch_up(event.position())
             return
         elif self._touch_tracker.is_active:
             self._touch_tracker.reset()
+
+        if self._image_resize_drag is not None:
+            bn, _, _, live_w = self._image_resize_drag
+            self._image_resize_drag = None
+            self._set_image_region_width(bn, int(round(live_w)))
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+            self.viewport().update()
+            return
 
         self._scrollbar_drag = None
         super().mouseReleaseEvent(event)
@@ -3592,6 +3728,9 @@ class MarkdownEditor(QTextEdit):
         if self._hovered_video_block is not None or self._hovered_video_play is not None:
             self._hovered_video_block = None
             self._hovered_video_play = None
+            self.viewport().update()
+        if self._hovered_image_block is not None:
+            self._hovered_image_block = None
             self.viewport().update()
         if self._hovered_copy_btn is not None or self._hovered_edit_btn is not None:
             self._hovered_copy_btn = None
