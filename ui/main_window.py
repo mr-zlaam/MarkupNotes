@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 from typing import List, Optional, Union
 
-from PyQt6.QtCore import QEasingCurve, QFileSystemWatcher, QTimer, QVariantAnimation, Qt
+from PyQt6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QTimer, QVariantAnimation, Qt
 from PyQt6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent, QIcon, QKeyEvent, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QApplication, QMainWindow, QMessageBox, QSplitter, QWidget
 
@@ -169,6 +169,21 @@ class MainWindow(QMainWindow):
         self.editor.pin_active_note_requested.connect(self._on_toggle_pin_active_note)
         self.editor.image_pasted.connect(self._on_editor_image_pasted)
         self.editor.external_files_dropped.connect(self._on_external_files_dropped)
+        self.editor.tab_bar.tab_activated.connect(self._on_tab_activated)
+        self.editor.tab_bar.tab_close_requested.connect(self._on_tab_close_requested)
+        self.editor.tab_bar.close_all_requested.connect(self._on_close_all_tabs)
+        self.editor.tab_bar.new_tab_requested.connect(self._on_create_note)
+        self.editor.tab_bar.tabs_changed.connect(self._schedule_session_save)
+
+        # Multi-key shortcut chord state (e.g. Ctrl+K, Ctrl+W to close all tabs)
+        self._pending_chord: Optional[str] = None
+        self._chord_timer = QTimer(self)
+        self._chord_timer.setSingleShot(True)
+        self._chord_timer.setInterval(1200)
+        self._chord_timer.timeout.connect(self._clear_pending_chord)
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            app_inst.installEventFilter(self)
 
         # 4. Far Right: Backup & Version History Panel
         self.backup_panel = BackupPanel(
@@ -262,6 +277,24 @@ class MainWindow(QMainWindow):
         # Quit Application (Ctrl+Q)
         quit_sc = QShortcut(QKeySequence("Ctrl+Q"), self)
         quit_sc.activated.connect(self.close)
+
+        # Close Active Tab (Ctrl+W)
+        close_tab_sc = QShortcut(QKeySequence("Ctrl+W"), self)
+        close_tab_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        close_tab_sc.activated.connect(self._on_close_active_tab)
+        self._registered_shortcuts.append(close_tab_sc)
+
+        # Cycle Open Tabs (Ctrl+Tab / Ctrl+Shift+Tab)
+        next_tab_sc = QShortcut(QKeySequence("Ctrl+Tab"), self)
+        next_tab_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        next_tab_sc.activated.connect(self._on_next_tab)
+        self._registered_shortcuts.append(next_tab_sc)
+
+        for prev_seq in ("Ctrl+Shift+Tab", "Ctrl+Backtab"):
+            prev_tab_sc = QShortcut(QKeySequence(prev_seq), self)
+            prev_tab_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+            prev_tab_sc.activated.connect(self._on_prev_tab)
+            self._registered_shortcuts.append(prev_tab_sc)
 
         # Keyboard Shortcuts Cheatsheet (Ctrl+/ and F1)
         shortcuts_help_sc = QShortcut(QKeySequence("Ctrl+/"), self)
@@ -357,6 +390,126 @@ class MainWindow(QMainWindow):
                 return
 
         super().keyPressEvent(event)
+
+    def _clear_pending_chord(self) -> None:
+        """Reset any pending multi-key shortcut chord (such as Ctrl+K)."""
+        self._pending_chord = None
+        self._chord_timer.stop()
+
+    def eventFilter(self, watched, event) -> bool:
+        """Handle app-wide Ctrl+Tab tab cycling and Ctrl+K, Ctrl+W close-all-tabs chord."""
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and QApplication.activeModalWidget() is None
+            and isinstance(watched, QWidget)
+            and (watched is self or self.isAncestorOf(watched))
+        ):
+            mods = event.modifiers()
+            has_ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+            has_shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+            has_alt = bool(mods & Qt.KeyboardModifier.AltModifier)
+            key = event.key()
+
+            # 1. Active Ctrl+K chord -> Ctrl+W (or W) closes all tabs
+            if self._pending_chord == "Ctrl+K":
+                if key in (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta):
+                    return super().eventFilter(watched, event)
+                self._clear_pending_chord()
+                if key == Qt.Key.Key_W and not has_alt and not has_shift:
+                    self._on_close_all_tabs()
+                    return True
+
+            # 2. Start Ctrl+K chord (preserve Ctrl+K Insert Link when editor has a text selection)
+            if has_ctrl and not has_shift and not has_alt and key == Qt.Key.Key_K:
+                has_editor_selection = (
+                    watched is self.editor.editor
+                    and self.editor.editor.textCursor().hasSelection()
+                )
+                if not has_editor_selection:
+                    self._pending_chord = "Ctrl+K"
+                    self._chord_timer.start()
+                    return True
+
+            # 3. Ctrl+Tab / Ctrl+Shift+Tab cycles open tabs even when editor has focus
+            if has_ctrl and not has_alt and key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                if has_shift or key == Qt.Key.Key_Backtab:
+                    self._on_prev_tab()
+                else:
+                    self._on_next_tab()
+                return True
+
+        return super().eventFilter(watched, event)
+
+    def _on_tab_activated(self, path: Path) -> None:
+        """Switch the editor to the note belonging to the activated tab."""
+        if self._current_note is not None and self._current_note.path == path:
+            return
+        if not path.is_file():
+            self.editor.tab_bar.close_tab(path)
+            return
+        note = next((n for n in self._all_current_notes if n.path == path), None) or Note.from_file(path)
+        if note is None:
+            self.editor.tab_bar.close_tab(path)
+            return
+
+        prev_note = self._current_note
+        self.flush_pending_save()
+        if prev_note is not None and prev_note.path != note.path:
+            prev_note.content = None
+        self._current_note = note
+        self.editor.load_note(note)
+        self.note_list.select_note_by_path(str(note.path), emit_signal=False)
+        self._reveal_active_note_parents(note)
+        self._schedule_session_save()
+
+    def _on_tab_close_requested(self, path: Path) -> None:
+        """Close the specified tab and activate the nearest remaining tab (or empty canvas)."""
+        closing_active = self._current_note is not None and self._current_note.path == path
+        if closing_active:
+            self.flush_pending_save()
+            self.editor.cleanup_removed_images()
+        next_path = self.editor.tab_bar.close_tab(path)
+        if closing_active:
+            if next_path is not None and next_path.is_file():
+                self._current_note = None
+                self._on_tab_activated(next_path)
+            else:
+                self._current_note = None
+                self.editor.load_note(None)
+                self.note_list.clear_selection()
+                self._schedule_session_save()
+        else:
+            self._schedule_session_save()
+
+    def _on_close_active_tab(self) -> None:
+        """Close whichever tab is currently active (Ctrl+W), or all tabs if completing Ctrl+K chord."""
+        if self._pending_chord == "Ctrl+K":
+            self._clear_pending_chord()
+            self._on_close_all_tabs()
+            return
+        cur_path = self.editor.tab_bar.current_path()
+        if cur_path is not None:
+            self._on_tab_close_requested(cur_path)
+
+    def _on_close_all_tabs(self) -> None:
+        """Close every open tab in one action (Ctrl+K, Ctrl+W)."""
+        if self.editor.tab_bar.count() == 0:
+            return
+        self.flush_pending_save()
+        self.editor.cleanup_removed_images()
+        self.editor.tab_bar.close_all_tabs()
+        self._current_note = None
+        self.editor.load_note(None)
+        self.note_list.clear_selection()
+        self._schedule_session_save()
+
+    def _on_next_tab(self) -> None:
+        """Cycle forward to the next open tab (Ctrl+Tab)."""
+        self.editor.tab_bar.cycle_tab(1)
+
+    def _on_prev_tab(self) -> None:
+        """Cycle backward to the previous open tab (Ctrl+Shift+Tab)."""
+        self.editor.tab_bar.cycle_tab(-1)
 
     def _apply_ui_scale(self, scale: float) -> None:
         """Apply full interface zoom scale across all panels, editors, and dialogs."""
@@ -572,12 +725,18 @@ class MainWindow(QMainWindow):
             cursor_pos = 0
             scroll_y = 0
 
+        open_tabs_serialized = [
+            rel
+            for p in self.editor.tab_bar.all_paths()
+            if (rel := self._serialize_workspace_path(p))
+        ]
         self.config_manager.update_session(
             last_folder=folder_str,
             last_note=note_str,
             last_cursor_pos=cursor_pos,
             last_scroll_y=scroll_y,
             collapsed_folders=self.sidebar.get_collapsed_folders(),
+            open_tabs=open_tabs_serialized,
             save=persist,
         )
 
@@ -643,6 +802,24 @@ class MainWindow(QMainWindow):
                 if stat_sig is not None and stat_sig[1] >= STARTUP_DEFER_LOAD_BYTES:
                     defer_large_startup_note = True
 
+            saved_open_tabs = (
+                list(self.config.session.open_tabs)
+                if self.config.general.startup_action == "last_note"
+                else []
+            )
+
+            # Restore previously open tabs before _refresh_notes so tab order is preserved
+            for raw_tab in saved_open_tabs:
+                tab_path = self._resolve_workspace_path(raw_tab, expect_dir=False)
+                if tab_path is not None:
+                    is_active_tab = restored_note is not None and tab_path == restored_note
+                    self.editor.tab_bar.open_tab(
+                        tab_path,
+                        tab_path.stem,
+                        activate=is_active_tab,
+                        emit_signal=False,
+                    )
+
             self._refresh_notes(
                 preserve_path=str(restored_note) if restored_note is not None else None,
                 emit_selection=not defer_large_startup_note,
@@ -655,6 +832,12 @@ class MainWindow(QMainWindow):
                 ) or Note.from_file(restored_note)
                 if deferred_note is not None:
                     self._current_note = deferred_note
+                    self.editor.tab_bar.open_tab(
+                        deferred_note.path,
+                        deferred_note.title,
+                        activate=True,
+                        emit_signal=False,
+                    )
                     self.editor.show_deferred_large_note(deferred_note)
             # Auto-create an initial note only on a brand-new empty workspace
             elif not self._all_current_notes and restored_folder is None and not folders:
@@ -1022,6 +1205,7 @@ class MainWindow(QMainWindow):
 
     def _on_note_selected(self, note: Note) -> None:
         if self._current_note is not None and self._current_note.path == note.path:
+            self.editor.tab_bar.open_tab(note.path, note.title, activate=True, emit_signal=False)
             self._reveal_active_note_parents(note)
             return
         prev_note = self._current_note
@@ -1029,6 +1213,7 @@ class MainWindow(QMainWindow):
         if prev_note is not None and prev_note.path != note.path:
             prev_note.content = None
         self._current_note = note
+        self.editor.tab_bar.open_tab(note.path, note.title, activate=True, emit_signal=False)
         self.editor.load_note(note)
         self._reveal_active_note_parents(note)
         self._schedule_session_save()
@@ -1054,6 +1239,12 @@ class MainWindow(QMainWindow):
                 self.storage.save_note_content(new_note.path, initial_content)
             self._current_note = Note.from_file(new_note.path)
             if self._current_note is not None:
+                self.editor.tab_bar.open_tab(
+                    self._current_note.path,
+                    self._current_note.title,
+                    activate=True,
+                    emit_signal=False,
+                )
                 self.editor.update_meta(self._current_note)
                 self.editor.register_created_note_in_cache(self._current_note)
                 self._refresh_notes(preserve_path=str(new_note.path), emit_selection=False)
@@ -1142,9 +1333,11 @@ class MainWindow(QMainWindow):
                 is_destructive=True,
             )
         if confirmed:
-            self.config_manager.set_note_color(str(self._current_note.path), None)
-            self.editor.invalidate_note_cache(self._current_note.path)
-            self.storage.delete_note(self._current_note.path)
+            deleted_path = self._current_note.path
+            self.config_manager.set_note_color(str(deleted_path), None)
+            self.editor.invalidate_note_cache(deleted_path)
+            self.editor.tab_bar.close_tab(deleted_path)
+            self.storage.delete_note(deleted_path)
             self._current_note = None
             self._refresh_notes()
             self.backup_panel.refresh_status()
@@ -1977,6 +2170,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Ensure any pending note edits, session state, and window geometry are persisted before exit."""
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            app_inst.removeEventFilter(self)
+        self._clear_pending_chord()
         self.flush_pending_save()
         self.editor.cleanup_removed_images()
         self._capture_session_state(persist=False)

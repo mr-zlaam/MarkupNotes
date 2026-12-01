@@ -44,7 +44,8 @@ SHORTCUT_GROUPS: List[Tuple[str, List[Tuple[str, str, List[str]]]]] = [
             ("Heading 2", "Format current line as Heading 2 (##)", ["Ctrl", "2"]),
             ("Heading 3", "Format current line as Heading 3 (###)", ["Ctrl", "3"]),
             ("Blockquote", "Toggle quote block formatting (>)", ["Ctrl", "Shift", "Q"]),
-            ("Toggle Checkbox", "Check or uncheck task under cursor", ["Ctrl", "Enter"]),
+            ("Insert Line Below", "Insert a new line below the current line and jump to it", ["Ctrl", "Enter"]),
+            ("Insert Line Above", "Insert a new line above the current line and jump to it", ["Ctrl", "Shift", "Enter"]),
             ("Toggle Word Wrap", "Toggle soft line wrapping on or off", ["Alt", "W"]),
             ("Indent List Item", "Indent bullet or task by 2 spaces", ["Tab"]),
             ("Outdent List Item", "Outdent bullet or task item", ["Shift", "Tab"]),
@@ -71,6 +72,10 @@ SHORTCUT_GROUPS: List[Tuple[str, List[Tuple[str, str, List[str]]]]] = [
     (
         "Navigation & Search",
         [
+            ("Next Tab", "Cycle forward through open note tabs", ["Ctrl", "Tab"]),
+            ("Previous Tab", "Cycle backward through open note tabs", ["Ctrl", "Shift", "Tab"]),
+            ("Close Tab", "Close the active note tab", ["Ctrl", "W"]),
+            ("Close All Tabs", "Close all open note tabs in one chord", ["Ctrl", "K", "Ctrl", "W"]),
             ("Search Notes", "Focus the global note filter search bar", ["Ctrl", "Shift", "F"]),
             ("In-Note Find", "Open document search bar overlay", ["Ctrl", "F"]),
             ("In-Note Replace", "Open document find and replace bar", ["Ctrl", "H"]),

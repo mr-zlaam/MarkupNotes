@@ -828,6 +828,27 @@ class NoteListPanel(QWidget):
         if emit_selection and not self._is_selection_mode and self.list_widget.currentItem() is not None:
             self._on_selection_changed()
 
+    def select_note_by_path(self, note_path_str: str, emit_signal: bool = False) -> bool:
+        """Highlight the note card matching `note_path_str` if present in the current list."""
+        for idx in range(self.list_widget.count()):
+            item = self.list_widget.item(idx)
+            if item is None:
+                continue
+            note = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(note, Note) and str(note.path) == note_path_str:
+                prev_block = self.list_widget.blockSignals(not emit_signal)
+                self.list_widget.setCurrentItem(item)
+                self.list_widget.blockSignals(prev_block)
+                return True
+        return False
+
+    def clear_selection(self) -> None:
+        """Clear the active note card selection without emitting note_selected."""
+        prev_block = self.list_widget.blockSignals(True)
+        self.list_widget.clearSelection()
+        self.list_widget.setCurrentRow(-1)
+        self.list_widget.blockSignals(prev_block)
+
     def update_note_card(self, old_path_str: str, updated_note: Note) -> None:
         """Update an existing note card in-place without emitting selection signals."""
         for idx in range(self.list_widget.count()):

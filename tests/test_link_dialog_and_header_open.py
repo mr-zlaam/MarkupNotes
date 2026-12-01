@@ -216,8 +216,8 @@ class TestLinkDialogAndHeaderOpen(unittest.TestCase):
         self.assertEqual(f.format.foreground().color().name(), "#0a84ff")
         editor.deleteLater()
 
-    def test_ctrl_enter_does_not_open_link_and_toggles_checkbox(self) -> None:
-        """Verify pressing Ctrl+Enter on a link creates/toggles a checkbox instead of opening browser."""
+    def test_ctrl_enter_does_not_open_link_and_inserts_line_below_or_above(self) -> None:
+        """Verify Ctrl+Enter inserts a line below and Ctrl+Shift+Enter inserts a line above without opening links."""
         from PyQt6.QtGui import QKeyEvent
 
         editor = MarkdownEditor()
@@ -226,9 +226,9 @@ class TestLinkDialogAndHeaderOpen(unittest.TestCase):
         text = "Go on https://blacksky.norvexiq.com and check"
         editor.setPlainText(text)
 
-        # Position cursor on the URL
+        # Position cursor in the middle of the URL
         cursor = editor.textCursor()
-        cursor.setPosition(15)  # Inside the URL
+        cursor.setPosition(15)
         editor.setTextCursor(cursor)
 
         with patch.object(editor, "_open_url") as mock_open:
@@ -243,8 +243,23 @@ class TestLinkDialogAndHeaderOpen(unittest.TestCase):
             # _open_url must NOT be called
             mock_open.assert_not_called()
 
-        # The line must be converted to a checkbox item instead
-        self.assertTrue(editor.toPlainText().startswith("- [ ] "))
+        # Original line stays intact (no '- [ ] '), new empty line inserted below, cursor on line 1
+        self.assertEqual(editor.toPlainText(), text + "\n")
+        self.assertEqual(editor.textCursor().blockNumber(), 1)
+
+        # Move back onto line 0 and press Ctrl+Shift+Enter -> inserts a new line above and moves to line 0
+        c = editor.textCursor()
+        c.setPosition(5)
+        editor.setTextCursor(c)
+        shift_ctrl_enter = QKeyEvent(
+            QKeyEvent.Type.KeyPress,
+            Qt.Key.Key_Return,
+            Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+            "\n",
+        )
+        editor.keyPressEvent(shift_ctrl_enter)
+        self.assertEqual(editor.toPlainText(), "\n" + text + "\n")
+        self.assertEqual(editor.textCursor().blockNumber(), 0)
         editor.deleteLater()
 
 

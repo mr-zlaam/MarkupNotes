@@ -63,6 +63,7 @@ from ui.highlighter import HR_RE, HTML_KBD_RE, LIST_RE, QUOTE_RE, MarkdownHighli
 from ui.image_lightbox import ImageLightboxOverlay
 from ui.selection_toolbar import SelectionFormatToolbar
 from ui.slash_menu import SlashCommand, SlashCommandPalette
+from ui.tab_bar import EditorTabBar
 from utils.date_card import render_date_card
 from utils.exporter import export_note_to_html, export_note_to_pdf
 from utils.image_engine import (
@@ -4305,19 +4306,29 @@ class MarkdownEditor(QTextEdit):
                     self.viewport().update()
                     return
 
-        # 2. Ctrl+Enter: Toggle or create checkbox
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier and event.key() in (
-            Qt.Key.Key_Return,
-            Qt.Key.Key_Enter,
+        # 2. Ctrl+Enter / Ctrl+Shift+Enter: VS Code-style insert line below / above and jump to it
+        if (
+            (event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            and not (event.modifiers() & Qt.KeyboardModifier.AltModifier)
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
         ):
-            if is_checkbox_line(line_text):
-                self._toggle_checkbox_at_block(block)
+            is_shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            cursor.beginEditBlock()
+            if is_shift:
+                # Insert a fresh line directly above the current line and move caret to it
+                block_start = block.position()
+                cursor.setPosition(block_start)
+                cursor.insertText("\n")
+                cursor.setPosition(block_start)
             else:
-                cursor.beginEditBlock()
-                cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
-                cursor.insertText("- [ ] ")
-                cursor.endEditBlock()
-                self.viewport().update()
+                # Insert a fresh line directly below the current line and move caret to it
+                cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+                cursor.insertText("\n")
+            cursor.endEditBlock()
+            self.setTextCursor(cursor)
+            self.ensureCursorVisible()
+            self.viewport().update()
+            event.accept()
             return
 
         # 3. Enter key: Auto-continue checklists and bulleted/numbered lists
@@ -4382,7 +4393,9 @@ class MarkdownEditor(QTextEdit):
             return
 
         # 5. Tab & Shift+Tab: Smart indentation for lists, checkboxes, selections, and text
-        if event.key() == Qt.Key.Key_Tab:
+        if event.key() == Qt.Key.Key_Tab and not (
+            event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+        ):
             is_shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if cursor.hasSelection():
                 # Indent / unindent all blocks spanning the selection
@@ -4598,9 +4611,19 @@ class EditorPanel(QWidget):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
+
+        # Horizontally scrollable Obsidian / VS Code-style tab strip
+        self.tab_bar = EditorTabBar(parent=self)
+        outer_layout.addWidget(self.tab_bar)
+
+        body_container = QWidget(parent=self)
+        layout = QVBoxLayout(body_container)
         layout.setContentsMargins(16, 8, 16, 12)
         layout.setSpacing(6)
+        outer_layout.addWidget(body_container, stretch=1)
 
         # Header bar (Folder name, word count, delete button)
         header = QHBoxLayout()
@@ -5126,13 +5149,15 @@ class EditorPanel(QWidget):
         self._doc_cache.put(entry, active_path=self._active_cached_path)
 
     def rename_cached_note(self, old_path: Path, new_path: Path) -> None:
-        """Move a cached note entry when its backing file is renamed."""
+        """Move a cached note entry and update any open tab when its backing file is renamed."""
         self._doc_cache.rename(old_path, new_path)
         if self._active_cached_path == old_path:
             self._active_cached_path = new_path
+        if hasattr(self, "tab_bar"):
+            self.tab_bar.update_tab_path(old_path, new_path, new_path.stem)
 
     def rename_cached_folder(self, old_folder: Path, new_folder: Path) -> None:
-        """Re-key all cached note entries inside old_folder when the folder is moved."""
+        """Re-key all cached note entries and open tabs inside old_folder when the folder is moved."""
         self._doc_cache.rename_folder(old_folder, new_folder)
         if self._active_cached_path is not None and old_folder in self._active_cached_path.parents:
             try:
@@ -5140,6 +5165,8 @@ class EditorPanel(QWidget):
                 self._active_cached_path = new_folder / rel
             except ValueError:
                 pass
+        if hasattr(self, "tab_bar"):
+            self.tab_bar.update_folder_prefix(old_folder, new_folder)
 
     def invalidate_note_cache(self, path: Path) -> None:
         """Evict a specific note from the document cache."""
