@@ -42,10 +42,13 @@ class TestImagePasteAndPreview(unittest.TestCase):
             mime.setImageData(img)
 
             editor.insertFromMimeData(mime)
-            text = editor.toPlainText()
+            text = editor.toPlainText().strip()
             self.assertTrue(text.startswith("![Image](images/pasted-"))
             self.assertTrue(text.endswith(".png)"))
             self.assertEqual(len(pasted_signals), 1)
+            # Cursor moves to the blank line below so the pasted image previews immediately
+            self.assertEqual(editor.textCursor().blockNumber(), 1)
+            self.assertEqual(editor.highlighter._block_modes.get(0)[0], "inactive_image")
 
             rel_path = text[len("![Image](") : -1]
             saved_file = note_dir / rel_path
@@ -73,7 +76,8 @@ class TestImagePasteAndPreview(unittest.TestCase):
             mime.setUrls([QUrl.fromLocalFile(str(src_img))])
             editor.insertFromMimeData(mime)
 
-            self.assertEqual(editor.toPlainText(), "![cover](images/cover.png)")
+            self.assertEqual(editor.toPlainText().strip(), "![cover](images/cover.png)")
+            self.assertEqual(editor.textCursor().blockNumber(), 1)
             self.assertTrue((note_dir / "images" / "cover.png").is_file())
 
             editor.deleteLater()
@@ -204,7 +208,7 @@ class TestImagePasteAndPreview(unittest.TestCase):
             editor.deleteLater()
 
     def test_paste_image_on_non_empty_line_isolates_onto_standalone_line(self) -> None:
-        """Pasting an image while cursor is on a text line places it on its own line so it renders."""
+        """Pasting an image while writing a checkbox/list pastes preview on next line without moving cursor."""
         with tempfile.TemporaryDirectory() as tmp:
             note_dir = Path(tmp) / "Notes"
             note_dir.mkdir()
@@ -212,10 +216,11 @@ class TestImagePasteAndPreview(unittest.TestCase):
             editor = MarkdownEditor()
             editor._note_dir = note_dir
             editor._vault_root = Path(tmp)
-            editor.setPlainText("Hello world")
+            editor.setPlainText("- [ ] Fix game over screen")
 
             c = editor.textCursor()
-            c.setPosition(len("Hello world"))
+            orig_pos = len("- [ ] Fix game over screen")
+            c.setPosition(orig_pos)
             editor.setTextCursor(c)
 
             img = QImage(100, 100, QImage.Format.Format_ARGB32)
@@ -223,11 +228,22 @@ class TestImagePasteAndPreview(unittest.TestCase):
             mime = QMimeData()
             mime.setImageData(img)
             editor.insertFromMimeData(mime)
+            app.processEvents()
 
             lines = editor.toPlainText().splitlines()
             self.assertEqual(len(lines), 2)
-            self.assertEqual(lines[0], "Hello world")
+            self.assertEqual(lines[0], "- [ ] Fix game over screen")
             self.assertTrue(lines[1].startswith("![Image](images/pasted-"))
+
+            # Cursor stays on line 0 at the exact original offset so writing mode is unaffected
+            self.assertEqual(editor.textCursor().blockNumber(), 0)
+            self.assertEqual(editor.textCursor().position(), orig_pos)
+            # And the pasted image on line 1 is already inactive -> immediately renders as preview
+            self.assertEqual(editor.highlighter._block_modes.get(1)[0], "inactive_image")
+
+            # Typing continues seamlessly on the checkbox line
+            editor.textCursor().insertText(" today")
+            self.assertEqual(editor.toPlainText().splitlines()[0], "- [ ] Fix game over screen today")
 
             editor.deleteLater()
 

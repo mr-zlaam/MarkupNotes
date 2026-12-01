@@ -1872,18 +1872,40 @@ class MarkdownEditor(QTextEdit):
         menu.exec(event.globalPos())
 
     def _insert_standalone_image_markdown(self, snippets: list[str]) -> None:
-        """Insert one or more Markdown image lines cleanly on standalone line(s)."""
+        """Insert pasted Markdown image(s) on the next line so they preview immediately without moving writing flow.
+
+        - On a non-empty line (e.g., while typing a checkbox or list item): inserts the image line(s)
+          directly below the current line and restores the cursor to its exact original position so
+          typing continues uninterrupted and the image immediately renders as a preview.
+        - On an empty line: inserts the image line(s) followed by a blank line and places the cursor
+          on the blank line below so the image immediately renders as a preview.
+        """
         cursor = self.textCursor()
+        orig_pos = cursor.position()
         block_text = cursor.block().text()
-        col = cursor.positionInBlock()
-        prefix = "\n" if block_text[:col].strip() else ""
-        suffix = "\n" if block_text[col:].strip() else ""
-        payload = f"{prefix}" + "\n".join(snippets) + f"{suffix}"
-        cursor.beginEditBlock()
-        try:
-            cursor.insertText(payload)
-        finally:
-            cursor.endEditBlock()
+        joined = "\n".join(snippets)
+
+        if block_text.strip():
+            # Insert on the line right below the current block and keep the user's cursor untouched
+            insert_cur = QTextCursor(cursor.block())
+            insert_cur.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            insert_cur.beginEditBlock()
+            try:
+                insert_cur.insertText(f"\n{joined}")
+            finally:
+                insert_cur.endEditBlock()
+
+            restored = QTextCursor(self.document())
+            restored.setPosition(orig_pos)
+            self.setTextCursor(restored)
+        else:
+            # Empty line: insert image(s) and move cursor to a fresh line below for immediate preview
+            cursor.beginEditBlock()
+            try:
+                cursor.insertText(f"{joined}\n")
+            finally:
+                cursor.endEditBlock()
+            self.setTextCursor(cursor)
 
     def insertFromMimeData(self, source: QMimeData) -> None:
         """Handle pasting clipboard images, copied image files, or clean plain-text Markdown."""
