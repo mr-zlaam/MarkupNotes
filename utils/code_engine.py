@@ -17,6 +17,8 @@ from PyQt6.QtGui import (
     QTextDocument,
 )
 
+from ui.theme import get_active_palette
+
 FENCE_CODE_RE = re.compile(r"^\s*(?:>+\s*)*```([a-zA-Z0-9_-]*)")
 
 PYTHON_KEYWORDS = {
@@ -128,26 +130,36 @@ def tokenize_code_line(line: str, lang: str) -> List[Tuple[str, QColor]]:
         keywords = PYTHON_KEYWORDS | JS_KEYWORDS
         builtins = PYTHON_BUILTINS | JS_BUILTINS
 
+    pal = get_active_palette()
+    is_dark = pal.is_dark
+    c_kw = "#ff7b72" if is_dark else "#cf222e"
+    c_bi = "#79c0ff" if is_dark else "#0550ae"
+    c_tx = "#e6edf3" if is_dark else "#24292f"
+    c_st = "#a5d6ff" if is_dark else "#0a3069"
+    c_nm = "#d2a8ff" if is_dark else "#8250df"
+    c_cm = "#8b949e" if is_dark else "#6e7781"
+    c_op = "#f0883e" if is_dark else "#953800"
+
     for m in TOKEN_RE.finditer(line):
         kind = m.lastgroup
         val = m.group(0)
         if kind == "IDENT":
             if val in keywords:
-                col = QColor("#ff7b72")  # Salmon / coral keyword
+                col = QColor(c_kw)
             elif val in builtins:
-                col = QColor("#79c0ff")  # Sky blue builtin
+                col = QColor(c_bi)
             else:
-                col = QColor("#e6edf3")  # Light gray text
+                col = QColor(c_tx)
         elif kind == "STRING":
-            col = QColor("#a5d6ff")  # Soft cyan string
+            col = QColor(c_st)
         elif kind == "NUMBER":
-            col = QColor("#d2a8ff")  # Purple number
+            col = QColor(c_nm)
         elif kind == "COMMENT":
-            col = QColor("#8b949e")  # Muted gray comment
+            col = QColor(c_cm)
         elif kind == "OP":
-            col = QColor("#f0883e")  # Orange operator
+            col = QColor(c_op)
         else:
-            col = QColor("#e6edf3")
+            col = QColor(c_tx)
         tokens.append((val, col))
     return tokens
 
@@ -238,23 +250,26 @@ def render_code_card(
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
+    pal = get_active_palette()
+    is_dark = pal.is_dark
+
     # 1. Card container background & border
     corner_r = round(8.0 * ui_scale, 1)
-    painter.setPen(QPen(QColor("#323238"), max(1.0, 1.2 * ui_scale)))
-    painter.setBrush(QBrush(QColor("#16161a")))
+    painter.setPen(QPen(QColor(pal.border_strong), max(1.0, 1.2 * ui_scale)))
+    painter.setBrush(QBrush(QColor(pal.code_card_bg)))
     painter.drawRoundedRect(card_rect, corner_r, corner_r)
 
     # 2. Header bar (28px * ui_scale)
     header_h = round(28.0 * ui_scale)
     header_rect = QRectF(card_rect.left(), card_rect.top(), card_rect.width(), header_h)
-    painter.setBrush(QBrush(QColor("#202026")))
+    painter.setBrush(QBrush(QColor(pal.bg_surface if not is_dark else "#202026")))
     painter.setPen(Qt.PenStyle.NoPen)
     painter.drawRoundedRect(header_rect, corner_r, corner_r)
     square_h = round(10.0 * ui_scale)
     painter.drawRect(QRectF(card_rect.left(), card_rect.top() + header_h - square_h, card_rect.width(), square_h))
 
     # Divider line under header
-    painter.setPen(QPen(QColor("#2c2c34"), 1.0))
+    painter.setPen(QPen(QColor(pal.border_default), 1.0))
     painter.drawLine(
         QPointF(card_rect.left(), card_rect.top() + header_h),
         QPointF(card_rect.right(), card_rect.top() + header_h),
@@ -279,20 +294,25 @@ def render_code_card(
 
     btn_r = max(2.0, round(4.0 * ui_scale, 1))
 
+    btn_border = pal.border_strong
+    btn_bg = pal.bg_card if not is_dark else "#22222a"
+    btn_bg_hover = pal.bg_hover if not is_dark else "#2c2c36"
+    btn_fg = pal.text_primary if is_copy_hovered else pal.text_secondary
+
     # 4. Copy Button on header right
     copy_btn_rect = get_code_copy_button_rect(card_rect, ui_scale=ui_scale)
     if is_copied:
-        painter.setPen(QPen(QColor("#30d158"), 1.0))
-        painter.setBrush(QBrush(QColor("#1b3826")))
+        painter.setPen(QPen(QColor(pal.success), 1.0))
+        painter.setBrush(QBrush(QColor("#1b3826" if is_dark else "#e6f6ea")))
     else:
-        painter.setPen(QPen(QColor("#545462") if is_copy_hovered else QColor("#383842"), 1.0))
-        painter.setBrush(QBrush(QColor("#2c2c36") if is_copy_hovered else QColor("#22222a")))
+        painter.setPen(QPen(QColor(pal.text_dim if is_copy_hovered else btn_border), 1.0))
+        painter.setBrush(QBrush(QColor(btn_bg_hover if is_copy_hovered else btn_bg)))
     painter.drawRoundedRect(copy_btn_rect, btn_r, btn_r)
 
     if is_copied:
-        painter.setPen(QColor("#30d158"))
+        painter.setPen(QColor(pal.success))
     else:
-        painter.setPen(QColor("#ffffff") if is_copy_hovered else QColor("#a6a6b0"))
+        painter.setPen(QColor(btn_fg))
     painter.drawText(
         copy_btn_rect,
         int(Qt.AlignmentFlag.AlignCenter),
@@ -301,11 +321,11 @@ def render_code_card(
 
     # 5. Edit Button on header (left of copy button)
     edit_btn_rect = get_code_edit_button_rect(card_rect, ui_scale=ui_scale)
-    painter.setPen(QPen(QColor("#545462") if is_edit_hovered else QColor("#383842"), 1.0))
-    painter.setBrush(QBrush(QColor("#2c2c36") if is_edit_hovered else QColor("#22222a")))
+    painter.setPen(QPen(QColor(pal.text_dim if is_edit_hovered else btn_border), 1.0))
+    painter.setBrush(QBrush(QColor(btn_bg_hover if is_edit_hovered else btn_bg)))
     painter.drawRoundedRect(edit_btn_rect, btn_r, btn_r)
 
-    painter.setPen(QColor("#ffffff") if is_edit_hovered else QColor("#a6a6b0"))
+    painter.setPen(QColor(pal.text_primary if is_edit_hovered else pal.text_secondary))
     painter.drawText(
         edit_btn_rect,
         int(Qt.AlignmentFlag.AlignCenter),
@@ -318,7 +338,7 @@ def render_code_card(
     badge_font.setPixelSize(max(8, int(round(11 * ui_scale))))
     badge_font.setWeight(QFont.Weight.Bold)
     painter.setFont(badge_font)
-    painter.setPen(QColor("#8e8e93"))
+    painter.setPen(QColor(pal.text_muted))
     badge_w = 82.0 * ui_scale
     badge_rect = QRectF(edit_btn_rect.left() - badge_w - round(8.0 * ui_scale), card_rect.top(), badge_w, header_h)
     painter.drawText(
@@ -344,7 +364,7 @@ def render_code_card(
     clamped_scroll = max(0.0, min(scroll_x, max_scroll))
 
     if show_line_numbers:
-        painter.setPen(QPen(QColor("#2c2c34"), 1.0))
+        painter.setPen(QPen(QColor(pal.border_default), 1.0))
         painter.drawLine(
             QPointF(gutter_x, card_rect.top() + header_h),
             QPointF(gutter_x, card_rect.bottom() - 1.0),
@@ -372,7 +392,7 @@ def render_code_card(
             painter.save()
             painter.setClipRect(gutter_clip)
             painter.setFont(code_font)
-            painter.setPen(QColor("#5c5c68"))
+            painter.setPen(QColor(pal.text_dim))
             num_str = str(idx)
             num_w = fm.horizontalAdvance(num_str)
             num_x = gutter_x - round(10.0 * ui_scale) - num_w
@@ -398,9 +418,9 @@ def render_code_card(
     if sb_info is not None:
         track_rect, thumb_rect, _ = sb_info
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(QColor("#18181c")))
+        painter.setBrush(QBrush(QColor(pal.bg_input)))
         painter.drawRoundedRect(track_rect, 2.5 * ui_scale, 2.5 * ui_scale)
-        painter.setBrush(QBrush(QColor("#4e4e58")))
+        painter.setBrush(QBrush(QColor(pal.bg_scrollbar)))
         painter.drawRoundedRect(thumb_rect, 2.5 * ui_scale, 2.5 * ui_scale)
 
     painter.restore()

@@ -15,6 +15,8 @@ from PyQt6.QtGui import (
     QTextDocument,
 )
 
+from ui.theme import get_active_palette
+
 TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
 TABLE_SEP_CELL_RE = re.compile(r"^\s*:?-{2,}:?\s*$")
 
@@ -331,14 +333,15 @@ def render_table(
     max_scroll = max(0.0, content_w - table_rect.width())
     clamped_scroll = max(0.0, min(scroll_x, max_scroll))
 
+    pal = get_active_palette()
     # Outer table card background
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QBrush(QColor("#202024")))
+    painter.setBrush(QBrush(QColor(pal.bg_card)))
     painter.drawRoundedRect(table_rect, 6.0, 6.0)
 
     # Header background across visible width
     header_rect = QRectF(table_rect.left(), table_rect.top(), table_rect.width(), row_height)
-    painter.setBrush(QBrush(QColor("#2a2a30")))
+    painter.setBrush(QBrush(QColor(pal.bg_surface)))
     painter.drawRoundedRect(header_rect, 6.0, 6.0)
     if len(region.rows) > 0:
         painter.drawRect(
@@ -350,7 +353,7 @@ def render_table(
         y = table_rect.top() + (r_idx + 1) * row_height
         r_rect = QRectF(table_rect.left(), y, table_rect.width(), row_height)
         if r_idx % 2 == 1:
-            painter.setBrush(QBrush(QColor("#242429")))
+            painter.setBrush(QBrush(QColor(pal.bg_input)))
             painter.setPen(Qt.PenStyle.NoPen)
             if r_idx == len(region.rows) - 1:
                 painter.drawRoundedRect(r_rect, 6.0, 6.0)
@@ -367,7 +370,7 @@ def render_table(
     # Draw Header Cells shifted by clamped_scroll
     x_cursor = table_rect.left() - clamped_scroll
     painter.setFont(header_font)
-    painter.setPen(QColor("#ffffff"))
+    painter.setPen(QColor(pal.text_primary))
     for c_idx in range(num_cols):
         w = col_widths[c_idx]
         c_rect = QRectF(x_cursor, table_rect.top(), w, row_height)
@@ -379,7 +382,7 @@ def render_table(
 
     # Draw Body Cells shifted by clamped_scroll
     painter.setFont(body_font)
-    painter.setPen(QColor("#e5e5ea"))
+    painter.setPen(QColor(pal.text_secondary))
     for r_idx, (block_num, r_cells) in enumerate(region.rows):
         y = table_rect.top() + (r_idx + 1) * row_height
         x_cursor = table_rect.left() - clamped_scroll
@@ -394,7 +397,7 @@ def render_table(
             x_cursor += w
 
     # Vertical column dividers (inside clip)
-    grid_pen = QPen(QColor("#38383f"), 1.0)
+    grid_pen = QPen(QColor(pal.border_default), 1.0)
     painter.setPen(grid_pen)
     x_cursor = table_rect.left() - clamped_scroll
     for c_idx in range(num_cols - 1):
@@ -413,7 +416,7 @@ def render_table(
     for r_idx in range(1, total_rows):
         y = table_rect.top() + r_idx * row_height
         if r_idx == 1:
-            painter.setPen(QPen(QColor("#484852"), 1.4))
+            painter.setPen(QPen(QColor(pal.border_strong), 1.4))
         else:
             painter.setPen(grid_pen)
         painter.drawLine(
@@ -428,13 +431,13 @@ def render_table(
     if sb_info is not None:
         track_rect, thumb_rect, _ = sb_info
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(QColor("#18181c")))
+        painter.setBrush(QBrush(QColor(pal.bg_input)))
         painter.drawRoundedRect(track_rect, 2.5, 2.5)
-        painter.setBrush(QBrush(QColor("#52525a")))
+        painter.setBrush(QBrush(QColor(pal.bg_scrollbar)))
         painter.drawRoundedRect(thumb_rect, 2.5, 2.5)
 
     # Outer border
-    painter.setPen(QPen(QColor("#42424a"), 1.2))
+    painter.setPen(QPen(QColor(pal.border_strong), 1.2))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawRoundedRect(table_rect, 6.0, 6.0)
 

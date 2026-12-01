@@ -2336,7 +2336,7 @@ class MarkdownEditor(QTextEdit):
         sel_end = cur.selectionEnd() if has_sel else -1
         sel_start_b = self.document().findBlock(sel_start).blockNumber() if has_sel else -1
         sel_end_b = self.document().findBlock(sel_end).blockNumber() if has_sel else -1
-        sel_bg_color = QColor("#264f87")
+        sel_bg_color = QColor(get_active_palette().selection_bg)
 
         self._rendered_block_rects.clear()
 
@@ -2711,21 +2711,22 @@ class MarkdownEditor(QTextEdit):
                             k_rect = QRectF(float(r_s.left()) - 4.0, float(r_s.top()) + 1.5, kw + 8.0, float(r_s.height()) - 3.0)
                             painter.save()
                             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                            pal = get_active_palette()
                             # 3D Bottom shadow edge
-                            painter.setPen(QPen(QColor("#18181e"), 1.2))
-                            painter.setBrush(QBrush(QColor("#222228")))
+                            painter.setPen(QPen(QColor(pal.border_strong), 1.2))
+                            painter.setBrush(QBrush(QColor(pal.bg_input)))
                             painter.drawRoundedRect(k_rect, 4.0, 4.0)
                             # Top keycap face
                             top_rect = QRectF(k_rect.left(), k_rect.top(), k_rect.width(), k_rect.height() - 1.8)
-                            painter.setPen(QPen(QColor("#545464"), 1.0))
-                            painter.setBrush(QBrush(QColor("#2e2e38")))
+                            painter.setPen(QPen(QColor(pal.border_strong), 1.0))
+                            painter.setBrush(QBrush(QColor(pal.bg_surface)))
                             painter.drawRoundedRect(top_rect, 3.5, 3.5)
                             # Key text
                             kf = QFont("Cantarell", -1)
                             kf.setPixelSize(12)
                             kf.setWeight(QFont.Weight.Bold)
                             painter.setFont(kf)
-                            painter.setPen(QColor("#f5f5f7"))
+                            painter.setPen(QColor(pal.text_primary))
                             painter.drawText(top_rect, int(Qt.AlignmentFlag.AlignCenter), km.group(2))
                             painter.restore()
 
@@ -2908,8 +2909,11 @@ class MarkdownEditor(QTextEdit):
             path.lineTo(box_x + 10.8 * scale, box_y + 4.3 * scale)
             painter.drawPath(path)
         else:
-            painter.setPen(QPen(QColor("#787880"), max(1.0, round(1.5 * scale, 1))))
-            painter.setBrush(QBrush(QColor("#262629")))
+            pal = get_active_palette()
+            cb_border = "#787880" if pal.is_dark else pal.text_dim
+            cb_fill = "#262629" if pal.is_dark else pal.bg_input
+            painter.setPen(QPen(QColor(cb_border), max(1.0, round(1.5 * scale, 1))))
+            painter.setBrush(QBrush(QColor(cb_fill)))
             painter.drawRoundedRect(box_rect, radius, radius)
 
     def _checkbox_block_at_pos(self, pos: QPointF) -> Optional[QTextBlock]:
@@ -5689,8 +5693,14 @@ class EditorPanel(QWidget):
             self.zoom_changed.emit(scaled_font_size)
 
     def refresh_theme(self, config: Any, ui_scale: float = 1.0) -> None:
-        """Re-apply theme colors to the editor, tab bar, and highlighter."""
+        """Re-apply theme colors to the editor, tab bar, highlighter, and popups."""
         self.apply_config(config, ui_scale=ui_scale)
         self.editor.highlighter.refresh_theme()
         self.editor.highlighter.rehighlight()
+        if hasattr(self.editor, "format_toolbar") and hasattr(self.editor.format_toolbar, "refresh_theme"):
+            self.editor.format_toolbar.refresh_theme()
+        if hasattr(self.editor, "slash_palette") and hasattr(self.editor.slash_palette, "refresh_theme"):
+            self.editor.slash_palette.refresh_theme()
+        if hasattr(self, "find_replace_bar") and hasattr(self.find_replace_bar, "refresh_theme"):
+            self.find_replace_bar.refresh_theme()
         self.editor.viewport().update()

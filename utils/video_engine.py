@@ -26,6 +26,8 @@ from PyQt6.QtGui import (
     QTextDocument,
 )
 
+from ui.theme import get_active_palette
+
 YOUTUBE_URL_RE = re.compile(
     r"(?:https?://)?(?:www\.)?(?:youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|v/)|youtu\.be/|youtube-nocookie\.com/embed/)([a-zA-Z0-9_-]{11})",
     re.IGNORECASE,
@@ -381,12 +383,13 @@ def render_video_card(
     painter.setBrush(QBrush(QColor("#ffffff")))
     painter.drawPolygon(tri)
 
+    pal = get_active_palette()
     # 4. Bottom Info Bar
     info_rect = QRectF(card_rect.left(), card_rect.top() + thumb_h, card_rect.width(), info_h)
-    painter.fillRect(info_rect, QColor("#1e1e24"))
+    painter.fillRect(info_rect, QColor(pal.bg_card))
 
     # Divider line
-    painter.setPen(QPen(QColor("#2e2e38"), 1.0))
+    painter.setPen(QPen(QColor(pal.border_default), 1.0))
     painter.drawLine(info_rect.topLeft(), info_rect.topRight())
 
     # YouTube Red Mini Badge
@@ -414,7 +417,7 @@ def render_video_card(
     title_font.setPixelSize(max(10, int(round(13 * ui_scale))))
     title_font.setWeight(QFont.Weight.DemiBold)
     painter.setFont(title_font)
-    painter.setPen(QColor("#f0f0f5"))
+    painter.setPen(QColor(pal.text_primary))
 
     fm_title = QFontMetrics(title_font)
     elided_title = fm_title.elidedText(title, Qt.TextElideMode.ElideRight, int(max_text_w))
@@ -423,7 +426,7 @@ def render_video_card(
     author_font = QFont("Cantarell", -1)
     author_font.setPixelSize(max(9, int(round(11 * ui_scale))))
     painter.setFont(author_font)
-    painter.setPen(QColor("#8e8e96"))
+    painter.setPen(QColor(pal.text_muted))
     author_text = f"{author} • YouTube" if author else "YouTube"
     painter.drawText(QPointF(text_x, info_rect.top() + round(37.0 * ui_scale)), author_text)
 
@@ -432,13 +435,13 @@ def render_video_card(
     watch_font.setPixelSize(max(9, int(round(11 * ui_scale))))
     watch_font.setWeight(QFont.Weight.DemiBold)
     painter.setFont(watch_font)
-    painter.setPen(QColor("#0a84ff") if is_hovered else QColor("#8e8e96"))
+    painter.setPen(QColor(pal.accent) if is_hovered else QColor(pal.text_muted))
     watch_rect = QRectF(info_rect.right() - round(74.0 * ui_scale), info_rect.top(), round(62.0 * ui_scale), info_h)
     painter.drawText(watch_rect, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), "Watch ↗")
 
     painter.restore()
 
     # 5. Outer Border
-    painter.setPen(QPen(QColor("#0a84ff") if is_hovered else QColor("#383842"), 1.2))
+    painter.setPen(QPen(QColor(pal.accent) if is_hovered else QColor(pal.border_strong), 1.2))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawRoundedRect(card_rect, corner_r, corner_r)

@@ -89,6 +89,14 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         5: "#c7c7cc",
         6: "#aeaeb2",
     }
+    LIGHT_HEADING_COLORS = {
+        1: "#1d1d1f",
+        2: "#242426",
+        3: "#2c2c2e",
+        4: "#3a3a3c",
+        5: "#48484a",
+        6: "#636366",
+    }
 
     def __init__(self, parent: QTextDocument) -> None:
         super().__init__(parent)
@@ -143,6 +151,10 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.ordered_list_format.setForeground(QColor(pal.accent))
         self.strike_format.setForeground(QColor(pal.md_checked_fg))
         self.checked_task_format.setForeground(QColor(pal.md_checked_fg))
+        self.tag_format.setForeground(QColor("#bf5af2" if pal.is_dark else "#8944ab"))
+        self.math_source_format.setForeground(QColor("#64d2ff" if pal.is_dark else "#0077b6"))
+        self.kbd_format.setBackground(QColor(pal.bg_surface))
+        self.kbd_format.setForeground(QColor(pal.text_primary))
 
     def _init_formats(self) -> None:
         # Format used to collapse and hide markdown syntax markers on inactive lines
@@ -498,10 +510,16 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                             fmt.setForeground(dim_color)
                     else:
                         fmt.setBackground(bg)
+                        pal = get_active_palette()
                         existing_fg = existing.foreground().color()
                         is_default_fg = (
                             not existing.foreground().isOpaque()
-                            or existing_fg.name().lower() in ("#ffffff", "#dcdcdc")
+                            or existing_fg.name().lower() in (
+                                "#ffffff",
+                                "#dcdcdc",
+                                pal.text_primary.lower(),
+                                pal.text_editor.lower(),
+                            )
                         )
                         if is_default_fg:
                             if bg.lightness() < 128:
@@ -634,7 +652,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             raw_pt = self.HEADING_SIZES.get(level, 16)
             base_point_size = max(10, int(round(raw_pt * getattr(self, "ui_scale", 1.0))))
             base_bold = True
-            base_color = QColor(self.HEADING_COLORS.get(level, "#ffffff"))
+            pal = get_active_palette()
+            heading_map = self.HEADING_COLORS if pal.is_dark else self.LIGHT_HEADING_COLORS
+            base_color = QColor(heading_map.get(level, pal.text_primary))
 
             h_fmt = QTextCharFormat()
             h_fmt.setFontPointSize(base_point_size)
@@ -645,7 +665,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             is_marker_active = is_active and (cursor_pos <= prefix_len)
             if is_marker_active:
                 active_marker = QTextCharFormat(h_fmt)
-                active_marker.setForeground(QColor("#636366"))
+                active_marker.setForeground(QColor(pal.md_syntax_marker))
                 self._format(text, 0, prefix_len, active_marker)
             else:
                 self._format(text, 0, prefix_len, self.hidden_format)
@@ -763,7 +783,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 if is_checked:
                     fmt.setForeground(dim_color)
                 else:
-                    fmt.setForeground(QColor("#ffffff"))
+                    fmt.setForeground(QColor(get_active_palette().text_primary))
                 self._format(text, start + marker_len, (end - start) - 2 * marker_len, fmt)
                 self._format_markers(text, start, end, marker_len, is_active, base_point_size)
 
@@ -778,7 +798,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 if is_checked:
                     fmt.setForeground(dim_color)
                 else:
-                    fmt.setForeground(base_color if base_color else QColor("#dcdcdc"))
+                    fmt.setForeground(base_color if base_color else QColor(get_active_palette().text_editor))
                 self._format(text, start + 1, (end - start) - 2, fmt)
                 self._format_markers(text, start, end, 1, is_active, base_point_size)
 

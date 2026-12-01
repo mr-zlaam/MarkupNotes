@@ -41,38 +41,6 @@ class SelectionFormatToolbar(QFrame):
         self.setObjectName("SelectionFormatToolbar")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        pal = get_active_palette()
-        self.setStyleSheet(f"""
-            QFrame#SelectionFormatToolbar {{
-                background-color: {pal.bg_card};
-                border: 1px solid {pal.border_strong};
-                border-radius: 8px;
-            }}
-            QPushButton#FormatBtn {{
-                background-color: transparent;
-                color: {pal.text_primary};
-                border: none;
-                border-radius: 4px;
-                font-size: 13px;
-                padding: 0px;
-                min-width: 26px;
-                min-height: 26px;
-            }}
-            QPushButton#FormatBtn:hover {{
-                background-color: {pal.bg_hover};
-                color: {pal.text_primary};
-            }}
-            QPushButton#FormatBtn:pressed {{
-                background-color: {pal.bg_selected};
-            }}
-            QFrame#VDivider {{
-                background-color: {pal.border_default};
-                width: 1px;
-                max-width: 1px;
-                margin: 4px 2px;
-            }}
-        """)
-
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 3, 4, 3)
         layout.setSpacing(2)
@@ -212,6 +180,47 @@ class SelectionFormatToolbar(QFrame):
         self.color_popup = ColorPickerPopup(parent=None)
         self.color_popup.text_color_selected.connect(self.text_color_requested.emit)
         self.color_popup.highlight_color_selected.connect(self.highlight_color_requested.emit)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """Apply active ThemePalette colors to the selection toolbar, its icons, and color popup."""
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QFrame#SelectionFormatToolbar {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
+                border-radius: 8px;
+            }}
+            QPushButton#FormatBtn {{
+                background-color: transparent;
+                color: {pal.text_primary};
+                border: none;
+                border-radius: 4px;
+                font-size: 13px;
+                padding: 0px;
+                min-width: 26px;
+                min-height: 26px;
+            }}
+            QPushButton#FormatBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#FormatBtn:pressed {{
+                background-color: {pal.bg_selected};
+            }}
+            QFrame#VDivider {{
+                background-color: {pal.border_default};
+                width: 1px;
+                max-width: 1px;
+                margin: 4px 2px;
+            }}
+        """)
+        self.bullet_btn.setIcon(create_bullet_list_icon(color=pal.text_secondary, size=14))
+        self.number_btn.setIcon(create_number_list_icon(color=pal.text_secondary, size=14))
+        self.todo_btn.setIcon(create_checkbox_icon(color=pal.accent, box_color=pal.text_secondary, size=14))
+        self.link_btn.setIcon(create_link_icon(color=pal.text_secondary, size=14))
+        self.chevron_btn.setIcon(create_chevron_icon("down", color=pal.text_secondary, size=12))
+        self.color_popup.refresh_theme()
 
         self.adjustSize()
 

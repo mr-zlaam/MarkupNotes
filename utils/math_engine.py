@@ -16,6 +16,20 @@ from PyQt6.QtGui import (
     QTextDocument,
 )
 
+from ui.theme import get_active_palette
+
+
+def _math_fg() -> str:
+    return get_active_palette().text_primary
+
+
+def _math_muted() -> str:
+    return get_active_palette().text_muted
+
+
+def _math_accent() -> str:
+    return "#64d2ff" if get_active_palette().is_dark else "#0077b6"
+
 LATEX_SYMBOLS: Dict[str, str] = {
     # Lowercase Greek
     "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ϵ",
@@ -141,10 +155,10 @@ class MathBox:
 class GlyphBox(MathBox):
     """Renders a string of characters with a specific QFont."""
 
-    def __init__(self, text: str, font: QFont, color: str = "#f2f2f7") -> None:
+    def __init__(self, text: str, font: QFont, color: Optional[str] = None) -> None:
         self.text = text
         self.font = font
-        self.color = color
+        self.color = color if color is not None else _math_fg()
         fm = QFontMetricsF(font)
         w = fm.horizontalAdvance(text)
         super().__init__(width=w, ascent=fm.ascent(), descent=fm.descent())
@@ -209,7 +223,7 @@ class FractionBox(MathBox):
 
         if self.has_bar:
             painter.save()
-            painter.setPen(QPen(QColor("#f2f2f7"), 1.35))
+            painter.setPen(QPen(QColor(_math_fg()), 1.35))
             painter.drawLine(QPointF(x + 2.0, bar_y), QPointF(x + self.width - 2.0, bar_y))
             painter.restore()
 
@@ -243,7 +257,7 @@ class SqrtBox(MathBox):
         self.inner.draw(painter, inner_x, baseline_y)
 
         painter.save()
-        pen = QPen(QColor("#f2f2f7"), 1.35)
+        pen = QPen(QColor(_math_fg()), 1.35)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(pen)
@@ -330,7 +344,7 @@ class AccentBox(MathBox):
         w = max(6.0, self.base.width * 0.85)
 
         painter.save()
-        painter.setPen(QPen(QColor("#f2f2f7"), 1.3))
+        painter.setPen(QPen(QColor(_math_fg()), 1.3))
         if self.kind in ("bar", "overline"):
             painter.drawLine(QPointF(mid_x - w / 2.0, top_y), QPointF(mid_x + w / 2.0, top_y))
         elif self.kind == "hat":
@@ -344,7 +358,7 @@ class AccentBox(MathBox):
             painter.drawLine(QPointF(mid_x + w / 2.0 - 3.0, top_y - 2.2), QPointF(mid_x + w / 2.0, top_y))
             painter.drawLine(QPointF(mid_x + w / 2.0 - 3.0, top_y + 2.2), QPointF(mid_x + w / 2.0, top_y))
         elif self.kind == "dot":
-            painter.setBrush(QColor("#f2f2f7"))
+            painter.setBrush(QColor(_math_fg()))
             painter.drawEllipse(QPointF(mid_x, top_y), 1.3, 1.3)
         elif self.kind == "tilde":
             path = QPainterPath()
@@ -370,7 +384,7 @@ class BoxedBox(MathBox):
         self.inner.draw(painter, x + self.pad_x, baseline_y)
 
         painter.save()
-        pen = QPen(QColor("#a1a1a6"), 1.3)
+        pen = QPen(QColor(_math_muted()), 1.3)
         pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -432,7 +446,7 @@ class MatrixBox(MathBox):
             return
 
         painter.save()
-        painter.setPen(QPen(QColor("#f2f2f7"), 1.4))
+        painter.setPen(QPen(QColor(_math_fg()), 1.4))
         lx = x + 1.5
         rx = x + self.width - 1.5
         if self.bracket_type == "p":  # ( )
@@ -671,7 +685,7 @@ class LatexParser:
             if sym in ("±", "∓", "×", "÷", "·", "≤", "≥", "≠", "≈", "≡", "∼", "∝", "∈", "∉", "⊂", "⊆", "∪", "∩", "→", "←", "↔", "⇒", "⇐", "⇔", "⟹", "⟺", "↦"):
                 return RowBox([
                     SpaceBox(font_size * 0.22),
-                    self._make_glyph(sym, font_size, italic=False, color="#64d2ff" if sym in ("→", "⇒", "⇔", "⟹", "⟺") else "#f2f2f7"),
+                    self._make_glyph(sym, font_size, italic=False, color=_math_accent() if sym in ("→", "⇒", "⇔", "⟹", "⟺") else _math_fg()),
                     SpaceBox(font_size * 0.22),
                 ])
             return self._make_glyph(sym, font_size, italic=(cmd[0].islower() and len(sym) == 1 and sym.isalpha()))
@@ -699,7 +713,7 @@ class LatexParser:
         return ""
 
     def _make_glyph(
-        self, text: str, font_size: float, italic: bool = False, bold: bool = False, color: str = "#f2f2f7"
+        self, text: str, font_size: float, italic: bool = False, bold: bool = False, color: Optional[str] = None
     ) -> GlyphBox:
         font = QFont("DejaVu Serif", -1)
         font.setPixelSize(max(8, int(round(font_size))))

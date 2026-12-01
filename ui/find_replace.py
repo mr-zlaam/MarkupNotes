@@ -64,96 +64,10 @@ class FindReplaceBar(QFrame):
         super().__init__(parent=parent)
         self.setObjectName("FindReplaceBar")
         self._replace_visible: bool = False
-
-        pal = get_active_palette()
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(16)
-        shadow.setColor(QColor(0, 0, 0, 160 if pal.is_dark else 45))
-        shadow.setOffset(0, 4)
-        self.setGraphicsEffect(shadow)
-
-        self.setStyleSheet(f"""
-            QFrame#FindReplaceBar {{
-                background-color: {pal.bg_card};
-                border: 1px solid {pal.border_strong};
-                border-radius: 8px;
-            }}
-            QLineEdit#SearchLineEdit {{
-                background-color: {pal.bg_input};
-                color: {pal.text_primary};
-                border: 1px solid {pal.border_strong};
-                border-radius: 5px;
-                padding: 4px 7px;
-                font-size: 12px;
-            }}
-            QLineEdit#SearchLineEdit:focus {{
-                border: 1px solid {pal.accent};
-                background-color: {pal.bg_input_focus};
-            }}
-            QPushButton#SearchIconBtn {{
-                background-color: transparent;
-                border: none;
-                border-radius: 4px;
-                padding: 2px;
-                min-width: 22px;
-                min-height: 22px;
-            }}
-            QPushButton#SearchIconBtn:hover {{
-                background-color: {pal.bg_hover};
-            }}
-            QPushButton#SearchIconBtn:pressed {{
-                background-color: {pal.bg_selected};
-            }}
-            QPushButton#SearchToggleBtn {{
-                background-color: transparent;
-                color: {pal.text_muted};
-                border: 1px solid transparent;
-                border-radius: 4px;
-                font-size: 11px;
-                font-weight: 600;
-                min-width: 24px;
-                min-height: 22px;
-                padding: 0px 4px;
-            }}
-            QPushButton#SearchToggleBtn:hover {{
-                background-color: {pal.bg_hover};
-                color: {pal.text_primary};
-            }}
-            QPushButton#SearchToggleBtn:checked {{
-                background-color: {pal.accent};
-                color: {pal.text_on_accent};
-                border: 1px solid {pal.accent};
-            }}
-            QPushButton#SearchActionBtn {{
-                background-color: {pal.bg_surface};
-                color: {pal.text_primary};
-                border: 1px solid {pal.border_strong};
-                border-radius: 4px;
-                font-size: 11px;
-                font-weight: 500;
-                padding: 3px 10px;
-                min-height: 22px;
-            }}
-            QPushButton#SearchActionBtn:hover {{
-                background-color: {pal.bg_hover};
-                color: {pal.text_primary};
-            }}
-            QPushButton#SearchActionBtn:pressed {{
-                background-color: {pal.accent};
-                color: {pal.text_on_accent};
-            }}
-            QPushButton#SearchActionBtn:disabled {{
-                color: {pal.text_dim};
-                border-color: {pal.border_subtle};
-                background-color: {pal.bg_window};
-            }}
-            QLabel#MatchCountLabel {{
-                color: {pal.text_muted};
-                font-size: 11px;
-                min-width: 48px;
-                padding: 0 4px;
-            }}
-        """)
+        self._shadow = QGraphicsDropShadowEffect(self)
+        self._shadow.setBlurRadius(16)
+        self._shadow.setOffset(0, 4)
+        self.setGraphicsEffect(self._shadow)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(6, 6, 6, 6)
@@ -287,6 +201,94 @@ class FindReplaceBar(QFrame):
 
         self.replace_widget.setVisible(False)
         main_layout.addWidget(self.replace_widget)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """Apply active ThemePalette colors to the Find & Replace bar."""
+        pal = get_active_palette()
+        self._shadow.setColor(QColor(0, 0, 0, 160 if pal.is_dark else 45))
+        self.setStyleSheet(f"""
+            QFrame#FindReplaceBar {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
+                border-radius: 8px;
+            }}
+            QLineEdit#SearchLineEdit {{
+                background-color: {pal.bg_input};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
+                border-radius: 5px;
+                padding: 4px 7px;
+                font-size: 12px;
+            }}
+            QLineEdit#SearchLineEdit:focus {{
+                border: 1px solid {pal.accent};
+                background-color: {pal.bg_input_focus};
+            }}
+            QPushButton#SearchIconBtn {{
+                background-color: transparent;
+                border: none;
+                border-radius: 4px;
+                padding: 2px;
+                min-width: 22px;
+                min-height: 22px;
+            }}
+            QPushButton#SearchIconBtn:hover {{
+                background-color: {pal.bg_hover};
+            }}
+            QPushButton#SearchIconBtn:pressed {{
+                background-color: {pal.bg_selected};
+            }}
+            QPushButton#SearchToggleBtn {{
+                background-color: transparent;
+                color: {pal.text_muted};
+                border: 1px solid transparent;
+                border-radius: 4px;
+                font-size: 11px;
+                font-weight: 600;
+                min-width: 24px;
+                min-height: 22px;
+                padding: 0px 4px;
+            }}
+            QPushButton#SearchToggleBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#SearchToggleBtn:checked {{
+                background-color: {pal.accent};
+                color: {pal.text_on_accent};
+                border: 1px solid {pal.accent};
+            }}
+            QPushButton#SearchActionBtn {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_strong};
+                border-radius: 4px;
+                font-size: 11px;
+                font-weight: 500;
+                padding: 3px 10px;
+                min-height: 22px;
+            }}
+            QPushButton#SearchActionBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#SearchActionBtn:pressed {{
+                background-color: {pal.accent};
+                color: {pal.text_on_accent};
+            }}
+            QPushButton#SearchActionBtn:disabled {{
+                color: {pal.text_dim};
+                border-color: {pal.border_subtle};
+                background-color: {pal.bg_window};
+            }}
+            QLabel#MatchCountLabel {{
+                color: {pal.text_muted};
+                font-size: 11px;
+                min-width: 48px;
+                padding: 0 4px;
+            }}
+        """)
 
     # ---------------------------------------------------------------------
     # Public Methods & Slot Handlers

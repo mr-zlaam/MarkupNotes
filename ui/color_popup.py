@@ -55,7 +55,66 @@ class ColorPickerPopup(QFrame):
         )
         self.setObjectName("ColorPickerPopup")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._text_swatch_btns = []
+        self._clear_hl_btn: Optional[QPushButton] = None
 
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setSpacing(4)
+
+        # 1. Text Color Section
+        lbl_text = QLabel("Text Color", parent=self)
+        lbl_text.setObjectName("ColorSectionHeader")
+        layout.addWidget(lbl_text)
+
+        row_text = QHBoxLayout()
+        row_text.setSpacing(4)
+        for hex_code, display_c, name in self.TEXT_COLORS:
+            btn = QPushButton("A", parent=self)
+            btn.setObjectName("ColorSwatchBtn")
+            btn.setToolTip(f"{name} Text")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.clicked.connect(lambda checked=False, c=hex_code: self._pick_text_color(c))
+            self._text_swatch_btns.append((btn, hex_code, display_c))
+            row_text.addWidget(btn)
+        layout.addLayout(row_text)
+
+        # Divider
+        divider = QFrame(parent=self)
+        divider.setObjectName("HColorDivider")
+        divider.setFrameShape(QFrame.Shape.HLine)
+        layout.addWidget(divider)
+
+        # 2. Highlight Color Section
+        lbl_hl = QLabel("Highlight Color", parent=self)
+        lbl_hl.setObjectName("ColorSectionHeader")
+        layout.addWidget(lbl_hl)
+
+        row_hl = QHBoxLayout()
+        row_hl.setSpacing(4)
+        for hex_code, display_c, name in self.HIGHLIGHT_COLORS:
+            btn = QPushButton(parent=self)
+            btn.setObjectName("ColorSwatchBtn")
+            btn.setToolTip(f"{name} Highlight")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            if display_c == "transparent":
+                btn.setText("×")
+                self._clear_hl_btn = btn
+            else:
+                btn.setStyleSheet(
+                    f"QPushButton#ColorSwatchBtn {{ background-color: {display_c}; border-radius: 4px; }}"
+                )
+            btn.clicked.connect(lambda checked=False, c=hex_code: self._pick_highlight_color(c))
+            row_hl.addWidget(btn)
+        layout.addLayout(row_hl)
+
+        self.refresh_theme()
+        self.adjustSize()
+
+    def refresh_theme(self) -> None:
+        """Apply active ThemePalette colors to the color picker popup."""
         pal = get_active_palette()
         self.setStyleSheet(f"""
             QFrame#ColorPickerPopup {{
@@ -64,6 +123,7 @@ class ColorPickerPopup(QFrame):
                 border-radius: 8px;
             }}
             QLabel#ColorSectionHeader {{
+                background-color: transparent;
                 color: {pal.text_muted};
                 font-size: 10px;
                 font-weight: 700;
@@ -91,64 +151,15 @@ class ColorPickerPopup(QFrame):
                 margin: 4px 0px;
             }}
         """)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.setSpacing(4)
-
-        # 1. Text Color Section
-        lbl_text = QLabel("Text Color", parent=self)
-        lbl_text.setObjectName("ColorSectionHeader")
-        layout.addWidget(lbl_text)
-
-        row_text = QHBoxLayout()
-        row_text.setSpacing(4)
-        for hex_code, display_c, name in self.TEXT_COLORS:
-            btn = QPushButton("A", parent=self)
-            btn.setObjectName("ColorSwatchBtn")
-            btn.setToolTip(f"{name} Text")
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        for btn, hex_code, display_c in self._text_swatch_btns:
+            fg = pal.text_primary if not hex_code else display_c
             btn.setStyleSheet(
-                f"QPushButton#ColorSwatchBtn {{ color: {display_c}; font-weight: bold; font-size: 12px; background-color: {pal.bg_surface}; }}"
+                f"QPushButton#ColorSwatchBtn {{ color: {fg}; font-weight: bold; font-size: 12px; background-color: {pal.bg_surface}; }}"
             )
-            btn.clicked.connect(lambda checked=False, c=hex_code: self._pick_text_color(c))
-            row_text.addWidget(btn)
-        layout.addLayout(row_text)
-
-        # Divider
-        divider = QFrame(parent=self)
-        divider.setObjectName("HColorDivider")
-        divider.setFrameShape(QFrame.Shape.HLine)
-        layout.addWidget(divider)
-
-        # 2. Highlight Color Section
-        lbl_hl = QLabel("Highlight Color", parent=self)
-        lbl_hl.setObjectName("ColorSectionHeader")
-        layout.addWidget(lbl_hl)
-
-        row_hl = QHBoxLayout()
-        row_hl.setSpacing(4)
-        for hex_code, display_c, name in self.HIGHLIGHT_COLORS:
-            btn = QPushButton(parent=self)
-            btn.setObjectName("ColorSwatchBtn")
-            btn.setToolTip(f"{name} Highlight")
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            if display_c == "transparent":
-                btn.setText("×")
-                btn.setStyleSheet(
-                    f"QPushButton#ColorSwatchBtn {{ color: {pal.text_muted}; font-size: 14px; font-weight: bold; background-color: {pal.bg_surface}; }}"
-                )
-            else:
-                btn.setStyleSheet(
-                    f"QPushButton#ColorSwatchBtn {{ background-color: {display_c}; border-radius: 4px; }}"
-                )
-            btn.clicked.connect(lambda checked=False, c=hex_code: self._pick_highlight_color(c))
-            row_hl.addWidget(btn)
-        layout.addLayout(row_hl)
-
-        self.adjustSize()
+        if self._clear_hl_btn is not None:
+            self._clear_hl_btn.setStyleSheet(
+                f"QPushButton#ColorSwatchBtn {{ color: {pal.text_muted}; font-size: 14px; font-weight: bold; background-color: {pal.bg_surface}; }}"
+            )
 
     def _pick_text_color(self, hex_color: str) -> None:
         self.text_color_selected.emit(hex_color)

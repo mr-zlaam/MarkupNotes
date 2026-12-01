@@ -275,7 +275,59 @@ class SlashCommandPalette(QFrame):
         layout.addWidget(self.list_widget)
 
         self._filter_text = ""
+        self.refresh_theme()
         self.populate()
+
+    def refresh_theme(self) -> None:
+        """Apply active ThemePalette colors to the slash command palette."""
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QFrame#SlashCommandPalette {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
+                border-radius: 10px;
+            }}
+            QLabel#FilterHeader {{
+                color: {pal.text_muted};
+                font-size: 11px;
+                font-weight: 500;
+                padding: 6px 12px 4px 12px;
+                border-bottom: 1px solid {pal.border_subtle};
+            }}
+            QListWidget {{
+                background: transparent;
+                border: none;
+                outline: none;
+                padding: 4px;
+            }}
+            QScrollBar:vertical {{
+                border: none;
+                background: transparent;
+                width: 6px;
+                margin: 4px 2px 4px 0px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {pal.bg_scrollbar};
+                min-height: 20px;
+                border-radius: 3px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: {pal.bg_scrollbar_hover};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0px;
+            }}
+            QScrollBar:horizontal {{
+                height: 0px;
+            }}
+        """)
+        if hasattr(self, "filter_label"):
+            if self._filter_text:
+                self.filter_label.setStyleSheet(f"color: {pal.accent}; font-size: 11px; font-weight: 500; padding: 6px 12px 4px 12px; border-bottom: 1px solid {pal.border_subtle};")
+            else:
+                self.filter_label.setStyleSheet(f"color: {pal.text_muted}; font-size: 11px; font-weight: 500; padding: 6px 12px 4px 12px; border-bottom: 1px solid {pal.border_subtle};")
+        if hasattr(self, "list_widget"):
+            self.list_widget.viewport().update()
 
     @property
     def filter_text(self) -> str:
