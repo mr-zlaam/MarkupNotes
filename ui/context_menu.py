@@ -8,6 +8,8 @@ from PyQt6.QtCore import QPoint, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QPaintEvent, QPainter
 from PyQt6.QtWidgets import QMenu, QWidget
 
+from ui.theme import get_active_palette
+
 
 class ModernContextMenu(QMenu):
     """Sleek dark-themed QMenu with custom rendering for destructive actions (e.g. Delete)."""
@@ -52,8 +54,9 @@ class ModernContextMenu(QMenu):
                 adj_rect = QRectF(rect).adjusted(1.0, 1.0, -1.0, -1.0)
 
                 # Clear background underneath and paint tinted pill
-                bg_col = QColor("#381b1e") if is_selected else QColor("#242428")
-                painter.fillRect(rect, QColor("#242428"))
+                pal = get_active_palette()
+                bg_col = QColor(pal.danger_bg) if is_selected else QColor(pal.bg_popup)
+                painter.fillRect(rect, QColor(pal.bg_popup))
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(bg_col)
                 painter.drawRoundedRect(adj_rect, 5.0, 5.0)
@@ -68,7 +71,7 @@ class ModernContextMenu(QMenu):
                     x += 14 + 10
 
                 # Draw text in red
-                text_col = QColor("#ff6961") if is_selected else QColor("#ff453a")
+                text_col = QColor(pal.danger).lighter(115) if is_selected else QColor(pal.danger)
                 painter.setPen(text_col)
                 font = self.font()
                 font.setPointSize(10)

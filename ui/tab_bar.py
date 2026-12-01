@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ui.context_menu import ModernContextMenu
+from ui.theme import get_active_palette
 from utils.icons import create_close_icon, create_plus_icon
 
 
@@ -96,46 +97,47 @@ class EditorTabBar(QWidget):
         self._apply_styles()
 
     def _apply_styles(self) -> None:
+        pal = get_active_palette()
         self.setStyleSheet(
-            """
-            QWidget#EditorTabBarContainer {
-                background-color: #161618;
-                border-bottom: 1px solid #26262a;
-            }
-            QTabBar#EditorTabBar {
+            f"""
+            QWidget#EditorTabBarContainer {{
+                background-color: {pal.bg_tab_bar};
+                border-bottom: 1px solid {pal.border_subtle};
+            }}
+            QTabBar#EditorTabBar {{
                 background: transparent;
                 border: none;
-            }
-            QTabBar#EditorTabBar::tab {
-                background-color: #161618;
-                color: #8e8e93;
+            }}
+            QTabBar#EditorTabBar::tab {{
+                background-color: {pal.bg_tab_bar};
+                color: {pal.text_dim};
                 border: none;
-                border-right: 1px solid #242428;
+                border-right: 1px solid {pal.bg_surface};
                 padding: 0px 8px 0px 12px;
                 min-width: 110px;
                 max-width: 210px;
                 height: 33px;
                 font-size: 12px;
-            }
-            QTabBar#EditorTabBar::tab:hover {
-                background-color: #1c1c20;
-                color: #d4d4d8;
-            }
-            QTabBar#EditorTabBar::tab:selected {
-                background-color: #1e1e20;
-                color: #f5f5f7;
-                border-bottom: 2px solid #0a84ff;
+            }}
+            QTabBar#EditorTabBar::tab:hover {{
+                background-color: {pal.bg_tab_hover};
+                color: {pal.text_secondary};
+            }}
+            QTabBar#EditorTabBar::tab:selected {{
+                background-color: {pal.bg_editor};
+                color: {pal.text_primary};
+                border-bottom: 2px solid {pal.accent};
                 font-weight: 500;
-            }
-            QTabBar#EditorTabBar QToolButton {
-                background-color: #1a1a1e;
+            }}
+            QTabBar#EditorTabBar QToolButton {{
+                background-color: {pal.bg_card};
                 border: none;
-                color: #a0a0a8;
-            }
-            QTabBar#EditorTabBar QToolButton:hover {
-                background-color: #26262c;
-                color: #ffffff;
-            }
+                color: {pal.text_muted};
+            }}
+            QTabBar#EditorTabBar QToolButton:hover {{
+                background-color: {pal.bg_button_hover};
+                color: {pal.text_on_accent};
+            }}
             """
         )
 

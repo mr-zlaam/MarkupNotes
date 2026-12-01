@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ui.theme import get_active_palette
 from utils.icons import create_markdown_icon, create_search_icon
 from utils.vault_search import FileCandidate, list_vault_markdown_files, rank_vault_files
 
@@ -43,12 +44,13 @@ class _QuickOpenDelegate(QStyledItemDelegate):
         is_selected = bool(option.state & option.state.State_Selected)
         is_hover = bool(option.state & option.state.State_MouseOver)
 
+        pal = get_active_palette()
         if is_selected:
-            painter.setBrush(QColor("#243347"))
-            painter.setPen(QColor("#0a84ff"))
+            painter.setBrush(QColor(pal.accent_soft_border))
+            painter.setPen(QColor(pal.accent))
             painter.drawRoundedRect(rect, 6, 6)
         elif is_hover:
-            painter.setBrush(QColor("#25252a"))
+            painter.setBrush(QColor(pal.bg_hover))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(rect, 6, 6)
 
@@ -181,37 +183,38 @@ class QuickOpenDialog(QWidget):
         layout.addWidget(self.status_label)
 
     def _apply_styles(self) -> None:
+        pal = get_active_palette()
         self.setStyleSheet(
-            """
-            QFrame#QuickOpenCard {
-                background-color: #1c1c20;
-                border: 1px solid #36363e;
+            f"""
+            QFrame#QuickOpenCard {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 12px;
-            }
-            QLineEdit#QuickOpenInput {
-                background-color: #141418;
-                border: 1px solid #34343c;
+            }}
+            QLineEdit#QuickOpenInput {{
+                background-color: {pal.bg_tab_bar};
+                border: 1px solid {pal.border_strong};
                 border-radius: 7px;
                 padding: 7px 10px;
-                color: #f5f5f7;
+                color: {pal.text_primary};
                 font-size: 13px;
-                selection-background-color: #0a84ff;
-            }
-            QLineEdit#QuickOpenInput:focus {
-                border: 1px solid #0a84ff;
-            }
-            QListWidget#QuickOpenResults {
-                background-color: #16161a;
-                border: 1px solid #28282f;
+                selection-background-color: {pal.accent};
+            }}
+            QLineEdit#QuickOpenInput:focus {{
+                border: 1px solid {pal.accent};
+            }}
+            QListWidget#QuickOpenResults {{
+                background-color: {pal.bg_tab_bar};
+                border: 1px solid {pal.border_subtle};
                 border-radius: 8px;
                 outline: none;
                 padding: 4px 0px;
-            }
-            QLabel#QuickOpenStatus {
-                color: #7e7e88;
+            }}
+            QLabel#QuickOpenStatus {{
+                color: {pal.text_dim};
                 font-size: 11px;
                 padding-left: 2px;
-            }
+            }}
             """
         )
 

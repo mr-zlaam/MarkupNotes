@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ui.dialogs import ModernConfirmDialog
+from ui.theme import get_active_palette
 from utils.icons import create_close_icon, create_search_icon
 from utils.vault_search import (
     SearchMatch,
@@ -50,12 +51,13 @@ class _SearchResultDelegate(QStyledItemDelegate):
         is_selected = bool(option.state & option.state.State_Selected)
         is_hover = bool(option.state & option.state.State_MouseOver)
 
+        pal = get_active_palette()
         if is_selected:
-            painter.setBrush(QColor("#243347"))
-            painter.setPen(QColor("#0a84ff"))
+            painter.setBrush(QColor(pal.accent_soft_border))
+            painter.setPen(QColor(pal.accent))
             painter.drawRoundedRect(rect, 7, 7)
         elif is_hover:
-            painter.setBrush(QColor("#25252a"))
+            painter.setBrush(QColor(pal.bg_hover))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(rect, 7, 7)
 
@@ -295,81 +297,82 @@ class GlobalSearchDialog(QWidget):
         root_layout.addWidget(self.results_list, stretch=1)
 
     def _apply_styles(self) -> None:
+        pal = get_active_palette()
         self.setStyleSheet(
-            """
-            QFrame#GlobalSearchCard {
-                background-color: #1c1c20;
-                border: 1px solid #36363e;
+            f"""
+            QFrame#GlobalSearchCard {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
                 border-radius: 12px;
-            }
-            QLineEdit#GlobalSearchInput {
-                background-color: #141418;
-                border: 1px solid #34343c;
+            }}
+            QLineEdit#GlobalSearchInput {{
+                background-color: {pal.bg_tab_bar};
+                border: 1px solid {pal.border_strong};
                 border-radius: 7px;
                 padding: 7px 10px;
-                color: #f5f5f7;
+                color: {pal.text_primary};
                 font-size: 13px;
-                selection-background-color: #0a84ff;
-            }
-            QLineEdit#GlobalSearchInput:focus {
-                border: 1px solid #0a84ff;
-            }
-            QPushButton#SearchToggleBtn {
-                background-color: #24242a;
-                color: #9c9ca6;
-                border: 1px solid #34343c;
+                selection-background-color: {pal.accent};
+            }}
+            QLineEdit#GlobalSearchInput:focus {{
+                border: 1px solid {pal.accent};
+            }}
+            QPushButton#SearchToggleBtn {{
+                background-color: {pal.bg_surface};
+                color: {pal.text_dim};
+                border: 1px solid {pal.border_strong};
                 border-radius: 6px;
                 font-size: 11px;
                 font-weight: 600;
-            }
-            QPushButton#SearchToggleBtn:checked {
-                background-color: #1a3b5c;
-                color: #60a5fa;
-                border: 1px solid #0a84ff;
-            }
-            QPushButton#SearchActionBtn {
-                background-color: #26262d;
-                color: #e5e5ea;
-                border: 1px solid #383842;
+            }}
+            QPushButton#SearchToggleBtn:checked {{
+                background-color: {pal.accent_soft_bg};
+                color: {pal.md_link};
+                border: 1px solid {pal.accent};
+            }}
+            QPushButton#SearchActionBtn {{
+                background-color: {pal.bg_button};
+                color: {pal.text_secondary};
+                border: 1px solid {pal.border_strong};
                 border-radius: 6px;
                 padding: 0px 10px;
                 font-size: 12px;
                 font-weight: 500;
-            }
-            QPushButton#SearchActionBtn:hover:enabled {
-                background-color: #32323b;
-            }
-            QPushButton#SearchActionBtn:disabled {
-                color: #5c5c66;
-            }
-            QPushButton#SearchPrimaryBtn {
-                background-color: #0a84ff;
-                color: #ffffff;
+            }}
+            QPushButton#SearchActionBtn:hover:enabled {{
+                background-color: {pal.bg_button_hover};
+            }}
+            QPushButton#SearchActionBtn:disabled {{
+                color: {pal.text_disabled};
+            }}
+            QPushButton#SearchPrimaryBtn {{
+                background-color: {pal.accent};
+                color: {pal.text_on_accent};
                 border: none;
                 border-radius: 6px;
                 padding: 0px 12px;
                 font-size: 12px;
                 font-weight: 600;
-            }
-            QPushButton#SearchPrimaryBtn:hover:enabled {
-                background-color: #0071e3;
-            }
-            QPushButton#SearchPrimaryBtn:disabled {
-                background-color: #243347;
-                color: #6b7280;
-            }
-            QLabel#GlobalSearchStatus {
-                color: #8e8e93;
+            }}
+            QPushButton#SearchPrimaryBtn:hover:enabled {{
+                background-color: {pal.accent_hover};
+            }}
+            QPushButton#SearchPrimaryBtn:disabled {{
+                background-color: {pal.accent_soft_border};
+                color: {pal.text_disabled};
+            }}
+            QLabel#GlobalSearchStatus {{
+                color: {pal.text_dim};
                 font-size: 11px;
                 padding-left: 2px;
-            }
-            QListWidget#GlobalSearchResults {
-                background-color: #16161a;
-                border: 1px solid #28282f;
+            }}
+            QListWidget#GlobalSearchResults {{
+                background-color: {pal.bg_tab_bar};
+                border: 1px solid {pal.border_subtle};
                 border-radius: 8px;
                 outline: none;
                 padding: 4px 0px;
-            }
+            }}
             """
         )
 
