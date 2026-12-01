@@ -13,6 +13,7 @@ from urllib.parse import unquote
 
 from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QTextDocument
+from PyQt6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
 
 SUPPORTED_IMAGE_EXTENSIONS = frozenset({
     ".png",
@@ -264,3 +265,45 @@ def copy_pasted_image_file(src_file: Path, note_dir: Path) -> Optional[str]:
         return f"images/{candidate.name}"
     except (PermissionError, OSError):
         return None
+
+
+def load_full_image(
+    raw_src: str,
+    note_dir: Optional[Path] = None,
+    root_dir: Optional[Path] = None,
+) -> Optional[QImage]:
+    """Load the full-resolution local QImage for previewing or copying to the clipboard."""
+    resolved = resolve_image_path(raw_src, note_dir=note_dir, root_dir=root_dir)
+    if resolved is None:
+        return None
+    img = QImage(str(resolved))
+    if img.isNull():
+        return None
+    return img
+
+
+def blur_pixmap(pixmap: QPixmap, radius: float = 18.0) -> QPixmap:
+    """Return a smoothly blurred copy of a QPixmap using QGraphicsBlurEffect."""
+    if pixmap.isNull() or pixmap.width() <= 0 or pixmap.height() <= 0:
+        return pixmap
+
+    scene = QGraphicsScene()
+    item = QGraphicsPixmapItem(pixmap)
+    effect = QGraphicsBlurEffect()
+    effect.setBlurRadius(radius)
+    effect.setBlurHints(QGraphicsBlurEffect.BlurHint.PerformanceHint)
+    item.setGraphicsEffect(effect)
+    scene.addItem(item)
+
+    result = QPixmap(pixmap.size())
+    result.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(result)
+    try:
+        scene.render(
+            painter,
+            QRectF(0.0, 0.0, float(pixmap.width()), float(pixmap.height())),
+            QRectF(0.0, 0.0, float(pixmap.width()), float(pixmap.height())),
+        )
+    finally:
+        painter.end()
+    return result

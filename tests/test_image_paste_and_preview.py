@@ -231,6 +231,87 @@ class TestImagePasteAndPreview(unittest.TestCase):
 
             editor.deleteLater()
 
+    def test_click_image_opens_blurred_lightbox_and_right_click_copies_raw_image(self) -> None:
+        """Left-clicking an image opens blurred lightbox preview; Copy Image puts raw QImage on clipboard."""
+        from PyQt6.QtCore import QEvent, QPointF, Qt
+        from PyQt6.QtGui import QKeyEvent, QMouseEvent
+
+        with tempfile.TemporaryDirectory() as tmp:
+            note_dir = Path(tmp) / "Gallery"
+            img_dir = note_dir / "images"
+            img_dir.mkdir(parents=True)
+            img_path = img_dir / "diagram.png"
+
+            src = QImage(320, 180, QImage.Format.Format_ARGB32)
+            src.fill(QColor("#0a84ff"))
+            self.assertTrue(src.save(str(img_path), "PNG"))
+
+            editor = MarkdownEditor()
+            editor._note_dir = note_dir
+            editor._vault_root = Path(tmp)
+            editor.resize(700, 500)
+            editor.setPlainText("# Title\n![Diagram](images/diagram.png)\nFooter")
+            editor.show()
+            app.processEvents()
+
+            # Paint so _image_card_rects is populated
+            pm = QPixmap(editor.size())
+            editor.render(pm)
+            app.processEvents()
+            self.assertIn(1, editor._image_card_rects)
+            img_rect, ir = editor._image_card_rects[1]
+
+            # 1. Left-click inside image card -> opens ImageLightboxOverlay
+            click_pt = QPointF(img_rect.center().x(), img_rect.center().y())
+            press = QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                click_pt,
+                click_pt,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            editor.mousePressEvent(press)
+            app.processEvents()
+            self.assertIsNotNone(editor._image_lightbox)
+            self.assertTrue(editor._image_lightbox.isVisible())
+
+            # Clicking Copy Image inside lightbox puts raw QImage on clipboard
+            QApplication.clipboard().clear()
+            editor._image_lightbox.copy_btn.click()
+            app.processEvents()
+            clip_img = QApplication.clipboard().image()
+            self.assertFalse(clip_img.isNull())
+            self.assertEqual((clip_img.width(), clip_img.height()), (320, 180))
+
+            # Pressing Escape dismisses the lightbox
+            esc = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
+            editor._image_lightbox.keyPressEvent(esc)
+            app.processEvents()
+            self.assertIsNone(editor._image_lightbox)
+
+            # 2. Right-click context menu has Copy Image, Preview Full Size, and Edit Markdown
+            menu = editor._build_image_context_menu(ir)
+            action_labels = [a.text() for a in menu.actions() if not a.isSeparator()]
+            self.assertEqual(action_labels, ["Copy Image", "Preview Full Size", "Edit Markdown"])
+
+            # Trigger Copy Image action from context menu
+            QApplication.clipboard().clear()
+            menu.actions()[0].trigger()
+            app.processEvents()
+            clip_img2 = QApplication.clipboard().image()
+            self.assertFalse(clip_img2.isNull())
+            self.assertEqual((clip_img2.width(), clip_img2.height()), (320, 180))
+
+            # Trigger Edit Markdown action -> focuses block 1 and reveals raw Markdown
+            menu.actions()[-1].trigger()
+            app.processEvents()
+            self.assertEqual(editor.textCursor().blockNumber(), 1)
+            self.assertEqual(editor.highlighter._block_modes.get(1)[0], "active_image")
+
+            menu.deleteLater()
+            editor.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,19 +55,23 @@ from PyQt6.QtWidgets import (
 )
 
 from core.note import Note
+from ui.context_menu import ModernContextMenu
 from ui.date_picker import ModernDatePickerDialog
 from ui.dialogs import ModernLinkDialog
 from ui.find_replace import FindReplaceBar
 from ui.highlighter import HR_RE, HTML_KBD_RE, LIST_RE, QUOTE_RE, MarkdownHighlighter
+from ui.image_lightbox import ImageLightboxOverlay
 from ui.selection_toolbar import SelectionFormatToolbar
 from ui.slash_menu import SlashCommand, SlashCommandPalette
 from utils.date_card import render_date_card
 from utils.exporter import export_note_to_html, export_note_to_pdf
 from utils.image_engine import (
     SUPPORTED_IMAGE_EXTENSIONS,
+    ImageRegion,
     copy_pasted_image_file,
     get_cached_image_pixmap,
     get_image_card_dimensions,
+    load_full_image,
     render_image_card,
     save_pasted_image,
 )
@@ -96,7 +100,10 @@ from utils.note_io import count_words_fast
 from utils.undo_manager import PlainTextUndoManager
 from utils.icons import (
     create_backup_icon,
+    create_copy_icon,
+    create_edit_icon,
     create_export_icon,
+    create_eye_icon,
     create_keyboard_icon,
     create_notes_toggle_icon,
     create_open_file_icon,
@@ -343,6 +350,10 @@ class MarkdownEditor(QTextEdit):
         self._hovered_video_block: Optional[int] = None
         self._hovered_video_play: Optional[int] = None
         YouTubeCacheManager.instance().thumbnail_ready.connect(self._on_youtube_thumbnail_ready)
+
+        # Markdown image preview interaction state & lightbox overlay
+        self._image_card_rects: dict[int, tuple[QRectF, ImageRegion]] = {}
+        self._image_lightbox: Optional[ImageLightboxOverlay] = None
 
         # Floating text format bubble toolbar (Notion-style inline formatting)
         self.format_toolbar = SelectionFormatToolbar(self)
@@ -1757,8 +1768,87 @@ class MarkdownEditor(QTextEdit):
         finally:
             self._applying_undo_redo = False
 
+    def _image_at_pos(self, pos: QPointF) -> Optional[tuple[QRectF, ImageRegion]]:
+        """Return (rect, ImageRegion) if viewport position hits a rendered Markdown image card."""
+        for _, (img_rect, ir) in list(self._image_card_rects.items()):
+            if img_rect.contains(pos):
+                return img_rect, ir
+        return None
+
+    def _copy_image_region_to_clipboard(self, ir: ImageRegion) -> bool:
+        """Load the full-resolution image for an ImageRegion and copy raw QImage to clipboard."""
+        qimg = load_full_image(
+            ir.raw_src,
+            note_dir=self._note_dir,
+            root_dir=self._vault_root,
+        )
+        clipboard = QApplication.clipboard()
+        if qimg is None or clipboard is None:
+            return False
+        clipboard.setImage(qimg)
+        return True
+
+    def _open_image_lightbox(self, ir: ImageRegion) -> bool:
+        """Open a full-window blurred lightbox overlay for the clicked ImageRegion."""
+        qimg = load_full_image(
+            ir.raw_src,
+            note_dir=self._note_dir,
+            root_dir=self._vault_root,
+        )
+        if qimg is None:
+            return False
+        if self._image_lightbox is not None:
+            self._image_lightbox.dismiss()
+            self._image_lightbox = None
+
+        host = self.window() if self.window() is not None else self
+        overlay = ImageLightboxOverlay(qimg, parent=host, title=ir.alt_text or ir.raw_src)
+        overlay.closed.connect(self._on_image_lightbox_closed)
+        self._image_lightbox = overlay
+        overlay.show()
+        overlay.raise_()
+        overlay.setFocus()
+        return True
+
+    def _on_image_lightbox_closed(self) -> None:
+        """Clear lightbox reference once dismissed."""
+        self._image_lightbox = None
+
+    def _focus_image_markdown_line(self, ir: ImageRegion) -> None:
+        """Place the cursor on the image's Markdown block so raw ![alt](path) syntax can be edited."""
+        target_block = self.document().findBlockByNumber(ir.start_block)
+        if target_block.isValid():
+            cur = QTextCursor(target_block)
+            cur.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            self.setTextCursor(cur)
+            self.ensureCursorVisible()
+            self.setFocus()
+            self.viewport().update()
+
+    def _build_image_context_menu(self, ir: ImageRegion) -> ModernContextMenu:
+        """Build a styled right-click context menu for rendered Markdown image cards."""
+        menu = ModernContextMenu(parent=self)
+        copy_act = menu.addAction(create_copy_icon("#e5e5ea", size=14), "Copy Image")
+        copy_act.triggered.connect(lambda _checked=False, region=ir: self._copy_image_region_to_clipboard(region))
+
+        preview_act = menu.addAction(create_eye_icon("#e5e5ea", size=14), "Preview Full Size")
+        preview_act.triggered.connect(lambda _checked=False, region=ir: self._open_image_lightbox(region))
+
+        menu.addSeparator()
+
+        edit_act = menu.addAction(create_edit_icon("#e5e5ea", size=14), "Edit Markdown")
+        edit_act.triggered.connect(lambda _checked=False, region=ir: self._focus_image_markdown_line(region))
+        return menu
+
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
-        """Wire right-click menu Undo/Redo actions to the plain-text undo manager."""
+        """Show image context menu on right-clicked image cards, or standard menu with custom Undo/Redo."""
+        hit_img = self._image_at_pos(QPointF(event.pos()))
+        if hit_img is not None:
+            _, ir = hit_img
+            menu = self._build_image_context_menu(ir)
+            menu.exec(event.globalPos())
+            return
+
         menu = self.createStandardContextMenu(event.pos())
         undo_seq = QKeySequence(QKeySequence.StandardKey.Undo)
         redo_seq = QKeySequence(QKeySequence.StandardKey.Redo)
@@ -2375,6 +2465,7 @@ class MarkdownEditor(QTextEdit):
                 painter.restore()
 
         # 4.8 Render Inactive Markdown Image Previews (![alt](path))
+        self._image_card_rects.clear()
         mismatched_card_blocks: Set[int] = set()
         for ir in self.highlighter.image_regions:
             if ir.start_block <= active_bn <= ir.end_block:
@@ -2406,6 +2497,7 @@ class MarkdownEditor(QTextEdit):
 
             if img_rect.top() > vp_height or img_rect.bottom() < 0:
                 continue
+            self._image_card_rects[ir.start_block] = (img_rect, ir)
             self._rendered_block_rects.append((ir.start_block, ir.end_block, img_rect))
             render_image_card(
                 painter,
@@ -3395,6 +3487,13 @@ class MarkdownEditor(QTextEdit):
                 if v_rect.contains(pos):
                     self._open_url(vr.url)
                     return
+
+            # 5.7 Click on Image Card -> open full-size blurred lightbox preview
+            hit_img = self._image_at_pos(pos)
+            if hit_img is not None:
+                _, ir = hit_img
+                self._open_image_lightbox(ir)
+                return
 
             # Single click on rendered card does NOT blow up the card; double-click is required
             if self._region_at_pos(pos) is not None:
