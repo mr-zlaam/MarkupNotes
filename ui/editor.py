@@ -111,6 +111,7 @@ from utils.icons import (
     create_keyboard_icon,
     create_notes_toggle_icon,
     create_open_file_icon,
+    create_search_icon,
     create_settings_icon,
     create_sidebar_toggle_icon,
 )
@@ -4561,6 +4562,7 @@ class EditorPanel(QWidget):
     delete_requested = pyqtSignal()
     expand_notes_requested = pyqtSignal()
     open_file_requested = pyqtSignal()
+    global_search_requested = pyqtSignal()
     backup_requested = pyqtSignal()
     settings_requested = pyqtSignal()
     zoom_in_requested = pyqtSignal()
@@ -4650,6 +4652,16 @@ class EditorPanel(QWidget):
         self.word_count_label = QLabel("0 words", parent=self)
         self.word_count_label.setStyleSheet("color: #7a7a7a; font-size: 11px; padding-right: 6px;")
         header.addWidget(self.word_count_label)
+
+        # Global Full-Text Vault Search Button (Ctrl+Shift+F)
+        self.global_search_btn = QPushButton(parent=self)
+        self.global_search_btn.setObjectName("IconButton")
+        self.global_search_btn.setIcon(create_search_icon("#8e8e93", size=15))
+        self.global_search_btn.setToolTip("Search Across All Notes (Ctrl+Shift+F)")
+        self.global_search_btn.setFixedSize(26, 26)
+        self.global_search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.global_search_btn.clicked.connect(self.global_search_requested.emit)
+        header.addWidget(self.global_search_btn)
 
         # Cloud Backup & Sync Button
         self.backup_btn = QPushButton(parent=self)
@@ -5207,6 +5219,30 @@ class EditorPanel(QWidget):
         self.editor.reset_horizontal_scroll()
         QTimer.singleShot(0, self.editor.reset_horizontal_scroll)
         self.editor.viewport().update()
+
+    def jump_to_line_and_select(self, line_number: int, column: int = 0, length: int = 0) -> bool:
+        """Scroll the editor to 1-based `line_number` and highlight `length` chars from `column`."""
+        doc = self.editor.document()
+        block_idx = max(0, min(doc.blockCount() - 1, line_number - 1))
+        block = doc.findBlockByNumber(block_idx)
+        if not block.isValid():
+            return False
+
+        col = max(0, min(len(block.text()), column))
+        start_pos = block.position() + col
+        end_pos = min(block.position() + len(block.text()), start_pos + max(0, length))
+
+        cur = QTextCursor(doc)
+        cur.setPosition(start_pos)
+        if end_pos > start_pos:
+            cur.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
+        self.editor.setTextCursor(cur)
+        self.editor.highlighter.active_block_number = block.blockNumber()
+        self.editor.highlighter.cursor_pos_in_block = cur.positionInBlock()
+        self.editor.ensureCursorVisible()
+        self.editor.setFocus()
+        self.editor.viewport().update()
+        return True
 
     def _finalize_loaded_content(
         self,

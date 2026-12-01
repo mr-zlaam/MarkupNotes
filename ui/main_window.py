@@ -17,6 +17,7 @@ from core.storage import StorageManager
 from ui.backup_panel import BackupPanel
 from ui.dialogs import ModernConfirmDialog, ModernInputDialog, ModernMessageDialog
 from ui.editor import EditorPanel
+from ui.global_search_dialog import GlobalSearchDialog
 from ui.note_list import NoteListPanel
 from ui.sidebar import FolderSidebar
 from utils.doc_cache import STARTUP_DEFER_LOAD_BYTES, get_file_stat_signature
@@ -159,6 +160,7 @@ class MainWindow(QMainWindow):
         self.editor.delete_requested.connect(self._on_delete_note)
         self.editor.expand_notes_requested.connect(self._toggle_notes_list)
         self.editor.open_file_requested.connect(self._on_open_file_dialog)
+        self.editor.global_search_requested.connect(self._on_global_search)
         self.editor.backup_requested.connect(self.toggle_backup_panel)
         self.editor.settings_requested.connect(self._show_settings_dialog)
         self.editor.zoom_in_requested.connect(self._on_zoom_in)
@@ -254,9 +256,17 @@ class MainWindow(QMainWindow):
         search_sc = QShortcut(QKeySequence("Ctrl+F"), self)
         search_sc.activated.connect(self._on_ctrl_f)
 
-        # Global Notes List Search (Ctrl+Shift+F)
+        # Global Full-Text Search Across All Notes (Ctrl+Shift+F)
         global_search_sc = QShortcut(QKeySequence("Ctrl+Shift+F"), self)
-        global_search_sc.activated.connect(self.note_list.search_bar.setFocus)
+        global_search_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        global_search_sc.activated.connect(lambda: self._on_global_search(replace_mode=False))
+        self._registered_shortcuts.append(global_search_sc)
+
+        # Global Full-Text Search & Replace Across All Notes (Ctrl+Shift+H)
+        global_replace_sc = QShortcut(QKeySequence("Ctrl+Shift+H"), self)
+        global_replace_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        global_replace_sc.activated.connect(lambda: self._on_global_search(replace_mode=True))
+        self._registered_shortcuts.append(global_replace_sc)
 
         # In-note Replace (Ctrl+H)
         replace_sc = QShortcut(QKeySequence("Ctrl+H"), self)
@@ -283,18 +293,6 @@ class MainWindow(QMainWindow):
         close_tab_sc.setContext(Qt.ShortcutContext.WindowShortcut)
         close_tab_sc.activated.connect(self._on_close_active_tab)
         self._registered_shortcuts.append(close_tab_sc)
-
-        # Cycle Open Tabs (Ctrl+Tab / Ctrl+Shift+Tab)
-        next_tab_sc = QShortcut(QKeySequence("Ctrl+Tab"), self)
-        next_tab_sc.setContext(Qt.ShortcutContext.WindowShortcut)
-        next_tab_sc.activated.connect(self._on_next_tab)
-        self._registered_shortcuts.append(next_tab_sc)
-
-        for prev_seq in ("Ctrl+Shift+Tab", "Ctrl+Backtab"):
-            prev_tab_sc = QShortcut(QKeySequence(prev_seq), self)
-            prev_tab_sc.setContext(Qt.ShortcutContext.WindowShortcut)
-            prev_tab_sc.activated.connect(self._on_prev_tab)
-            self._registered_shortcuts.append(prev_tab_sc)
 
         # Keyboard Shortcuts Cheatsheet (Ctrl+/ and F1)
         shortcuts_help_sc = QShortcut(QKeySequence("Ctrl+/"), self)
@@ -397,9 +395,10 @@ class MainWindow(QMainWindow):
         self._chord_timer.stop()
 
     def eventFilter(self, watched, event) -> bool:
-        """Handle app-wide Ctrl+Tab tab cycling and Ctrl+K, Ctrl+W close-all-tabs chord."""
+        """Handle app-wide Ctrl+Tab / Ctrl+Shift+Tab cycling and Ctrl+K, Ctrl+W close-all-tabs chord."""
+        ev_type = event.type()
         if (
-            event.type() == QEvent.Type.KeyPress
+            ev_type in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride)
             and QApplication.activeModalWidget() is None
             and isinstance(watched, QWidget)
             and (watched is self or self.isAncestorOf(watched))
@@ -409,6 +408,21 @@ class MainWindow(QMainWindow):
             has_shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
             has_alt = bool(mods & Qt.KeyboardModifier.AltModifier)
             key = event.key()
+
+            # Claim Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+Backtab on ShortcutOverride so Qt focus navigation never steals it
+            if has_ctrl and not has_alt and key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                if ev_type == QEvent.Type.ShortcutOverride:
+                    event.accept()
+                    return True
+                if has_shift or key == Qt.Key.Key_Backtab:
+                    self._on_prev_tab()
+                else:
+                    self._on_next_tab()
+                event.accept()
+                return True
+
+            if ev_type != QEvent.Type.KeyPress:
+                return super().eventFilter(watched, event)
 
             # 1. Active Ctrl+K chord -> Ctrl+W (or W) closes all tabs
             if self._pending_chord == "Ctrl+K":
@@ -429,14 +443,6 @@ class MainWindow(QMainWindow):
                     self._pending_chord = "Ctrl+K"
                     self._chord_timer.start()
                     return True
-
-            # 3. Ctrl+Tab / Ctrl+Shift+Tab cycles open tabs even when editor has focus
-            if has_ctrl and not has_alt and key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
-                if has_shift or key == Qt.Key.Key_Backtab:
-                    self._on_prev_tab()
-                else:
-                    self._on_next_tab()
-                return True
 
         return super().eventFilter(watched, event)
 
@@ -510,6 +516,65 @@ class MainWindow(QMainWindow):
     def _on_prev_tab(self) -> None:
         """Cycle backward to the previous open tab (Ctrl+Shift+Tab)."""
         self.editor.tab_bar.cycle_tab(-1)
+
+    def _on_global_search(self, replace_mode: bool = False) -> None:
+        """Open the floating global full-text vault search/replace modal (Ctrl+Shift+F / Ctrl+Shift+H)."""
+        self.flush_pending_save()
+        initial_query = ""
+        if self.editor.editor.hasFocus():
+            sel = self.editor.editor.textCursor().selectedText().replace("\u2029", " ").strip()
+            if sel and len(sel) <= 80:
+                initial_query = sel
+        dlg = GlobalSearchDialog(self.storage.root_dir, parent=self)
+        dlg.match_selected.connect(self._on_global_search_match_selected)
+        dlg.vault_modified.connect(self._on_global_replace_completed)
+        dlg.open_with_query(initial_query, replace_mode=replace_mode)
+        dlg.deleteLater()
+
+    def _on_global_replace_completed(self, modified_paths: List[Path]) -> None:
+        """Invalidate caches and reload active note after global search & replace writes to disk."""
+        if not modified_paths:
+            return
+        self._is_saving_internally = True
+        try:
+            active_path = self._current_note.path if self._current_note is not None else None
+            active_was_modified = False
+            for p in modified_paths:
+                self.editor.invalidate_note_cache(p)
+                if active_path is not None and p == active_path:
+                    active_was_modified = True
+
+            if active_was_modified and active_path is not None and active_path.is_file():
+                reloaded = Note.from_file(active_path, load_content=True)
+                if reloaded is not None:
+                    self._current_note = reloaded
+                    self.editor.load_note(reloaded)
+
+            self._refresh_notes(
+                preserve_path=str(active_path) if active_path is not None else None,
+                emit_selection=False,
+            )
+            self.backup_panel.refresh_status()
+            self.backup_panel.schedule_auto_backup()
+        finally:
+            QTimer.singleShot(500, self._clear_saving_flag)
+
+    def _on_global_search_match_selected(
+        self,
+        path: Path,
+        line_number: int,
+        column: int,
+        match_len: int,
+    ) -> None:
+        """Open the matched note in a tab and jump directly to the matched line."""
+        if not path.is_file():
+            return
+        note = next((n for n in self._all_current_notes if n.path == path), None) or Note.from_file(path)
+        if note is None:
+            return
+        if self._current_note is None or self._current_note.path != note.path:
+            self._on_note_selected(note)
+        self.editor.jump_to_line_and_select(line_number, column, match_len)
 
     def _apply_ui_scale(self, scale: float) -> None:
         """Apply full interface zoom scale across all panels, editors, and dialogs."""

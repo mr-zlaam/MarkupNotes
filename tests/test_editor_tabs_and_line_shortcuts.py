@@ -78,13 +78,37 @@ class TestEditorTabsAndLineShortcuts(unittest.TestCase):
             self.assertEqual(win.editor.tab_bar.current_path(), n3)
             self.assertEqual(win._current_note.path, n3)
 
-            # Ctrl+Shift+Tab cycles backward: Gamma -> Beta
+            # Ctrl+Shift+Tab (Key_Tab + Shift) cycles backward: Gamma -> Beta
             ev_prev = QKeyEvent(
                 QEvent.Type.KeyPress,
                 Qt.Key.Key_Tab,
                 Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
             )
             QApplication.sendEvent(win.editor.editor, ev_prev)
+            app.processEvents()
+            self.assertEqual(win.editor.tab_bar.current_path(), n2)
+
+            # Linux/Wayland Ctrl+Shift+Tab (Key_Backtab + Ctrl+Shift) cycles backward: Beta -> Alpha
+            ev_backtab_override = QKeyEvent(
+                QEvent.Type.ShortcutOverride,
+                Qt.Key.Key_Backtab,
+                Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+            )
+            QApplication.sendEvent(win.editor.editor, ev_backtab_override)
+            ev_backtab = QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Backtab,
+                Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+            )
+            QApplication.sendEvent(win.editor.editor, ev_backtab)
+            app.processEvents()
+            self.assertEqual(win.editor.tab_bar.current_path(), n1)
+
+            # Cycle forward back to Beta for Ctrl+W test
+            QApplication.sendEvent(
+                win.editor.editor,
+                QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier),
+            )
             app.processEvents()
             self.assertEqual(win.editor.tab_bar.current_path(), n2)
 

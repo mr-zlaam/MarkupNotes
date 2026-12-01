@@ -31,6 +31,22 @@ modules:
         EOF
       - chmod +x /app/bin/git
 
+  - name: ripgrep
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 rg /app/bin/rg
+    sources:
+      - type: archive
+        only-arches:
+          - x86_64
+        url: https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz
+        sha256: 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0
+      - type: archive
+        only-arches:
+          - aarch64
+        url: https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 0b0bddcfaf42be1f3c56bf929d70defd1a2d96f2577aecbd7029a3734ddb4740
+
   - name: python3-dependencies
     buildsystem: simple
     build-commands:
