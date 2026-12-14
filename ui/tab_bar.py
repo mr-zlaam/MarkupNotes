@@ -77,7 +77,7 @@ class _ScrollableTabBar(QTabBar):
         text_w = base_fm.horizontalAdvance(base_title)
         if hint:
             hint_font = QFont(self.font())
-            hint_font.setPixelSize(8)
+            hint_font.setPixelSize(10)
             hint_w = QFontMetrics(hint_font).horizontalAdvance(hint)
             text_w += 5 + hint_w
 
@@ -110,7 +110,7 @@ class _ScrollableTabBar(QTabBar):
                 painter.save()
                 base_font = QFont(self.font())
                 hint_font = QFont(self.font())
-                hint_font.setPixelSize(8)
+                hint_font.setPixelSize(10)
 
                 base_fm = QFontMetrics(base_font)
                 hint_fm = QFontMetrics(hint_font)

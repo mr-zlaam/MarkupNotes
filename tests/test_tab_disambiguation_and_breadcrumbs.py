@@ -134,7 +134,7 @@ class TestTabBarAndBreadcrumbsUI(unittest.TestCase):
             base_font = QFont(bar.tab_bar.font())
             base_font.setPixelSize(12)
             hint_font = QFont(bar.tab_bar.font())
-            hint_font.setPixelSize(8)
+            hint_font.setPixelSize(10)
             needed_w = (
                 QFontMetrics(base_font).horizontalAdvance("Bugs")
                 + 5
