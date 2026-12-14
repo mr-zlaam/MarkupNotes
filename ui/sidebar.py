@@ -848,6 +848,7 @@ class FolderSidebar(QWidget):
         new_sort = normalize_sort_order(sort_order) if sort_order is not None else self._sort_order
         if (
             self.tree_widget.topLevelItemCount() > 0
+            and not getattr(self, "_pins_dirty", False)
             and folders == self._folders
             and new_sort == self._sort_order
         ):
@@ -892,7 +893,10 @@ class FolderSidebar(QWidget):
 
     def set_pinned_folders(self, pinned_keys: List[str]) -> None:
         """Update ordered pinned folder relative paths (latest pin at index 0)."""
-        self._pinned_keys = [str(p) for p in pinned_keys if p]
+        new_pins = [str(p) for p in pinned_keys if p]
+        if new_pins != self._pinned_keys:
+            self._pins_dirty = True
+            self._pinned_keys = new_pins
 
     def is_folder_pinned(self, folder: Path) -> bool:
         """Return True if `folder` is currently pinned."""
@@ -1014,6 +1018,7 @@ class FolderSidebar(QWidget):
 
     def _update_folder_items(self, current_selection: Optional[Path] = None) -> None:
         """Render folder items in hierarchical tree with expansion and selection icons."""
+        self._pins_dirty = False
         self.tree_widget.setUpdatesEnabled(False)
         self.tree_widget.blockSignals(True)
         try:
