@@ -3789,13 +3789,16 @@ class MarkdownEditor(QTextEdit):
             self.scroll_to_top_btn.raise_()
 
     def _jump_to_sticky_heading(self, block_number: int, y_top: float) -> None:
-        """Scroll smoothly/directly to the clicked sticky heading block."""
+        """Scroll clicked sticky heading to the middle of the viewport and place cursor at line end."""
         block = self.document().findBlockByNumber(block_number)
         if block.isValid():
             cur = self.textCursor()
             cur.setPosition(block.position())
+            cur.movePosition(QTextCursor.MoveOperation.EndOfBlock)
             self.setTextCursor(cur)
-        self.verticalScrollBar().setValue(max(0, int(y_top) - 4))
+        vp_h = self.viewport().height()
+        target_scroll = max(0, int(y_top - (vp_h / 2.0)))
+        self.verticalScrollBar().setValue(target_scroll)
         self.setFocus()
 
     def scroll_to_top(self) -> None:

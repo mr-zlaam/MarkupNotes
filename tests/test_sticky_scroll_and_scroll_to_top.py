@@ -92,10 +92,16 @@ class TestStickyScrollAndScrollToTopUI(unittest.TestCase):
         self.assertEqual(labels, ["Introduction", "Architecture", "Details"])
         self.assertNotIn("Not a markdown heading", labels)
 
-        # Clicking "Architecture" jumps back to Architecture heading
+        # Clicking "Architecture" jumps to Architecture heading centered in viewport, cursor at end of line
         btns[1].click()
         QApplication.processEvents()
-        self.assertLess(vbar.value(), int(vbar.maximum() * 0.65))
+        cur = panel.editor.textCursor()
+        self.assertEqual(cur.block().text(), "## Architecture")
+        self.assertEqual(cur.positionInBlock(), len("## Architecture"))
+        heading_y = panel.editor.cursorRect(cur).top()
+        vp_h = panel.editor.viewport().height()
+        self.assertGreater(heading_y, panel.editor.sticky_scroll.height())
+        self.assertLessEqual(abs(heading_y - (vp_h / 2.0)), 60.0)
 
         # Disable sticky scroll via setting
         cfg = AppSettings()
