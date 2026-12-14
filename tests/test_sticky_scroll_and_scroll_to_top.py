@@ -126,6 +126,25 @@ class TestStickyScrollAndScrollToTopUI(unittest.TestCase):
         disabled = AppSettings.from_dict({"editor": {"sticky_scroll": False}})
         self.assertFalse(disabled.editor.sticky_scroll)
 
+    def test_settings_dialog_toggles_breadcrumbs_and_sticky_scroll(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from core.config import ConfigManager
+        from ui.settings_dialog import ModernSettingsDialog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = ConfigManager(config_file=Path(tmp) / "settings.json")
+            dlg = ModernSettingsDialog(cfg)
+            dlg._on_breadcrumbs_toggled(False)
+            dlg._on_sticky_scroll_toggled(False)
+            self.assertFalse(cfg.settings.editor.show_breadcrumbs)
+            self.assertFalse(cfg.settings.editor.sticky_scroll)
+            dlg._on_breadcrumbs_toggled(True)
+            dlg._on_sticky_scroll_toggled(True)
+            self.assertTrue(cfg.settings.editor.show_breadcrumbs)
+            self.assertTrue(cfg.settings.editor.sticky_scroll)
+            dlg.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

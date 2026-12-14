@@ -358,6 +358,8 @@ class ConfigManager:
         tab_size: Optional[int] = None,
         auto_save_delay_ms: Optional[int] = None,
         horizontal_padding: Optional[int] = None,
+        show_breadcrumbs: Optional[bool] = None,
+        sticky_scroll: Optional[bool] = None,
     ) -> None:
         """Update and save editor configuration."""
         if font_family is not None:
@@ -374,6 +376,10 @@ class ConfigManager:
             self.settings.editor.auto_save_delay_ms = auto_save_delay_ms
         if horizontal_padding is not None and 8 <= horizontal_padding <= 300:
             self.settings.editor.horizontal_padding = horizontal_padding
+        if show_breadcrumbs is not None:
+            self.settings.editor.show_breadcrumbs = bool(show_breadcrumbs)
+        if sticky_scroll is not None:
+            self.settings.editor.sticky_scroll = bool(sticky_scroll)
         self.save()
 
     def update_general(
