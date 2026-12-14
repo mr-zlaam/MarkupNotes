@@ -2350,11 +2350,11 @@ class MarkdownEditor(QTextEdit):
         active_bn = self.highlighter.active_block_number
         vp_height = self.viewport().height()
         vp_width = self.viewport().width()
+        pal = get_active_palette()
 
         if self.document().characterCount() <= 1 and self._body_placeholder:
             first_cur = QTextCursor(self.document().firstBlock())
             c_rect = self.cursorRect(first_cur)
-            pal = get_active_palette()
             painter.save()
             painter.setFont(self.font())
             painter.setPen(QColor(pal.text_muted))
@@ -2700,41 +2700,39 @@ class MarkdownEditor(QTextEdit):
                     painter.setPen(QPen(QColor("#48484a"), 1.2))
                     painter.drawLine(QPointF(float(b_rect.left()), line_y), QPointF(float(vp_width - 24.0), line_y))
 
-            # Blockquote vertical accent bars (for all quote lines, outside code blocks)
-            if block.userState() != 1 and ">" in text:
+            # Blockquote vertical accent bars (continuous across quote lines, including nested code/math)
+            if ">" in text:
                 qm_bar = QUOTE_RE.match(text)
                 if qm_bar:
                     prefix_bar = qm_bar.group(1)
                     level_bar = prefix_bar.count(">")
                     if level_bar > 0:
-                        c_s_b = QTextCursor(block)
-                        c_e_b = QTextCursor(block)
-                        c_e_b.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-                        r_s_b = self.cursorRect(c_s_b)
-                        r_e_b = self.cursorRect(c_e_b)
-                        top_y = float(r_s_b.top())
-                        bot_y = float(r_e_b.bottom())
+                        top_y = float(b_rect.top())
+                        bot_y = float(b_rect.bottom())
 
                         if bot_y >= 0 and top_y <= vp_height:
                             painter.save()
                             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                             target_m = level_bar * 18.0 + 8.0
-                            base_x = float(r_s_b.left()) - target_m + 4.0
+                            base_x = float(b_rect.left()) - target_m + 4.0
+                            prev_b = block.previous()
+                            prev_qm = QUOTE_RE.match(prev_b.text()) if prev_b.isValid() else None
+                            next_b = block.next()
+                            next_qm = QUOTE_RE.match(next_b.text()) if next_b.isValid() else None
+                            bar_color = QColor(pal.border_strong if pal.name == "light" else "#545462")
+
                             for lvl in range(level_bar):
                                 bx = base_x + lvl * 18.0
-                                next_b = block.next()
-                                connects_next = False
-                                if next_b.isValid():
-                                    next_qm = QUOTE_RE.match(next_b.text())
-                                    if next_qm and next_qm.group(1).count(">") > lvl:
-                                        connects_next = True
+                                connects_prev = bool(prev_qm and prev_qm.group(1).count(">") > lvl)
+                                connects_next = bool(next_qm and next_qm.group(1).count(">") > lvl)
 
-                                pen = QPen(QColor("#545462"), 2.6)
-                                if not connects_next:
+                                pen = QPen(bar_color, 2.6)
+                                if not (connects_prev and connects_next):
                                     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
                                 painter.setPen(pen)
-                                y2 = bot_y + 1.0 if connects_next else bot_y - 1.0
-                                painter.drawLine(QPointF(bx, top_y + 1.0), QPointF(bx, y2))
+                                y1 = top_y - 1.0 if connects_prev else top_y + 2.0
+                                y2 = bot_y + 1.0 if connects_next else bot_y - 2.0
+                                painter.drawLine(QPointF(bx, y1), QPointF(bx, y2))
                             painter.restore()
 
             # HTML <kbd> Keycaps (inactive lines, outside code blocks)

@@ -649,28 +649,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         h_match = HEADING_RE.match(text)
         if h_match:
             hashes, spaces, _ = h_match.groups()
-            level = len(hashes)
-            prefix_len = len(hashes) + len(spaces)
-            raw_pt = self.HEADING_SIZES.get(level, 16)
-            base_point_size = max(10, int(round(raw_pt * getattr(self, "ui_scale", 1.0))))
-            base_bold = True
-            pal = get_active_palette()
-            heading_map = self.HEADING_COLORS if pal.is_dark else self.LIGHT_HEADING_COLORS
-            base_color = QColor(heading_map.get(level, pal.text_primary))
-
-            h_fmt = QTextCharFormat()
-            h_fmt.setFontPointSize(base_point_size)
-            h_fmt.setFontWeight(QFont.Weight.Bold)
-            h_fmt.setForeground(base_color)
-            self._format(text, 0, len(text), h_fmt)
-
-            is_marker_active = is_active and (cursor_pos <= prefix_len)
-            if is_marker_active:
-                active_marker = QTextCharFormat(h_fmt)
-                active_marker.setForeground(QColor(pal.md_syntax_marker))
-                self._format(text, 0, prefix_len, active_marker)
-            else:
-                self._format(text, 0, prefix_len, self.hidden_format)
+            base_point_size, base_bold, base_color = self._apply_heading_line(
+                text, 0, hashes, spaces, is_active, cursor_pos
+            )
 
         # 4. Checkboxes (- [ ] / - [] / - [x])
         is_checked = False
@@ -702,10 +683,16 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             else:
                 self._format(text, 0, len(prefix), self.hidden_format)
 
-            # Check if content inside blockquote is a checkbox or a list
+            # Check if content inside blockquote is a heading, checkbox, or list
             inner_text = text[len(prefix):]
-            inner_cb = CHECKBOX_RE.match(inner_text)
-            if inner_cb:
+            inner_h = HEADING_RE.match(inner_text)
+            inner_cb = CHECKBOX_RE.match(inner_text) if not inner_h else None
+            if inner_h:
+                hashes, h_space, _ = inner_h.groups()
+                base_point_size, base_bold, base_color = self._apply_heading_line(
+                    text, len(prefix), hashes, h_space, is_active, cursor_pos
+                )
+            elif inner_cb:
                 l_indent, l_prefix, l_status, _ = inner_cb.groups()
                 p_start = len(prefix) + len(l_indent)
                 self._format(text, p_start, len(l_prefix), self.checkbox_prefix_format)
@@ -760,6 +747,44 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self._apply_inline_rules(
             text, is_active, base_point_size, base_bold, base_color, is_checked=is_checked
         )
+
+    def _build_heading_format(self, level: int) -> tuple[QTextCharFormat, int, QColor]:
+        """Build QTextCharFormat, scaled point size, and color for heading `level` (1..6)."""
+        raw_pt = self.HEADING_SIZES.get(level, 16)
+        point_size = max(10, int(round(raw_pt * getattr(self, "ui_scale", 1.0))))
+        pal = get_active_palette()
+        heading_map = self.HEADING_COLORS if pal.is_dark else self.LIGHT_HEADING_COLORS
+        color = QColor(heading_map.get(level, pal.text_primary))
+
+        h_fmt = QTextCharFormat()
+        h_fmt.setFontPointSize(point_size)
+        h_fmt.setFontWeight(QFont.Weight.Bold)
+        h_fmt.setForeground(color)
+        return h_fmt, point_size, color
+
+    def _apply_heading_line(
+        self,
+        text: str,
+        start_offset: int,
+        hashes: str,
+        spaces: str,
+        is_active: bool,
+        cursor_pos: int,
+    ) -> tuple[int, bool, QColor]:
+        """Apply heading formatting starting at `start_offset` and return (pt_size, True, color)."""
+        level = len(hashes)
+        prefix_len = len(hashes) + len(spaces)
+        h_fmt, point_size, color = self._build_heading_format(level)
+        self._format(text, start_offset, len(text) - start_offset, h_fmt)
+
+        is_marker_active = is_active and (cursor_pos <= start_offset + prefix_len)
+        if is_marker_active:
+            active_marker = QTextCharFormat(h_fmt)
+            active_marker.setForeground(QColor(get_active_palette().md_syntax_marker))
+            self._format(text, start_offset, prefix_len, active_marker)
+        else:
+            self._format(text, start_offset, prefix_len, self.hidden_format)
+        return point_size, True, color
 
     def _apply_inline_rules(
         self,

@@ -83,6 +83,34 @@ class TestEscapedMarkdownAndFootnotes(unittest.TestCase):
 
         editor.deleteLater()
 
+    def test_nested_heading_inside_blockquote(self) -> None:
+        editor = MarkdownEditor()
+        editor.resize(600, 300)
+        editor.show()
+        editor.setPlainText("> ### A Nested Heading\n> Here is **bold text** inside a blockquote.")
+        editor.highlighter.active_block_number = -1
+        editor.highlighter.rehighlight()
+        # Force a real paintEvent pass to verify blockquote bar painting does not raise
+        pix = editor.viewport().grab()
+        self.assertFalse(pix.isNull())
+
+        b0 = editor.document().findBlockByNumber(0)
+        text = b0.text()
+        content_idx = text.index("A Nested Heading")
+        fmts = [r.format for r in b0.layout().formats() if r.start <= content_idx < r.start + r.length]
+        self.assertTrue(fmts)
+        expected_pt = editor.highlighter.HEADING_SIZES[3]
+        self.assertEqual(fmts[0].fontWeight(), 700)
+        self.assertEqual(fmts[0].fontPointSize(), expected_pt)
+
+        # '### ' markers are collapsed on inactive lines
+        hash_idx = text.index("###")
+        hash_fmts = [r.format for r in b0.layout().formats() if r.start <= hash_idx < r.start + r.length]
+        self.assertTrue(hash_fmts)
+        self.assertEqual(hash_fmts[0].foreground().color().alpha(), 0)
+
+        editor.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
