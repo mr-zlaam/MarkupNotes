@@ -77,10 +77,11 @@ BLACKBOARD_MAP = {
 }
 
 INLINE_MATH_RE = re.compile(r"(?:(?<!\$)\$(?!\$)([^$\n]+?)(?<!\$)\$|\\+\((.+?)\\+\))")
-SINGLE_LINE_DISPLAY_MATH_RE = re.compile(r"^\s*(?:\$\$|\\+\[)\s*(.+?)\s*(?:\$\$|\\+\])\s*$")
-FENCE_OPEN_MATH_RE = re.compile(r"^\s*(?:\$\$|\\+\[)\s*$")
-FENCE_CLOSE_MATH_RE = re.compile(r"^\s*(?:\$\$|\\+\])\s*$")
-FENCE_DISPLAY_MATH_RE = re.compile(r"^\s*(?:\$\$|\\+\[|\\+\])\s*$")
+SINGLE_LINE_DISPLAY_MATH_RE = re.compile(r"^\s*(?:>+\s*)*(?:\$\$|\\+\[)\s*(.+?)\s*(?:\$\$|\\+\])\s*$")
+FENCE_OPEN_MATH_RE = re.compile(r"^\s*(?:>+\s*)*(?:\$\$|\\+\[)\s*$")
+FENCE_CLOSE_MATH_RE = re.compile(r"^\s*(?:>+\s*)*(?:\$\$|\\+\])\s*$")
+FENCE_DISPLAY_MATH_RE = re.compile(r"^\s*(?:>+\s*)*(?:\$\$|\\+\[|\\+\])\s*$")
+_MATH_QUOTE_PREFIX_RE = re.compile(r"^\s*(?:>+\s*)+")
 
 _PIXMAP_CACHE: Dict[Tuple[str, int, bool], QPixmap] = {}
 
@@ -126,7 +127,7 @@ def find_display_math_regions(doc: QTextDocument) -> List[MathRegion]:
                 if FENCE_CLOSE_MATH_RE.match(jt):
                     closed = True
                     break
-                lines.append(jt)
+                lines.append(_MATH_QUOTE_PREFIX_RE.sub("", jt))
                 j += 1
             if closed and lines:
                 regions.append(MathRegion(start_block=i, end_block=j, latex="\n".join(lines).strip()))

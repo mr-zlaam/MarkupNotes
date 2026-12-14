@@ -111,6 +111,17 @@ class TestEscapedMarkdownAndFootnotes(unittest.TestCase):
 
         editor.deleteLater()
 
+    def test_display_math_inside_blockquote_detected(self) -> None:
+        from utils.math_engine import find_display_math_regions
+
+        editor = MarkdownEditor()
+        editor.setPlainText("> And a mathematical expression:\n> $$a^2 + b^2 = c^2$$")
+        regions = find_display_math_regions(editor.document())
+        self.assertEqual(len(regions), 1)
+        self.assertEqual(regions[0].start_block, 1)
+        self.assertEqual(regions[0].latex, "a^2 + b^2 = c^2")
+        editor.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
