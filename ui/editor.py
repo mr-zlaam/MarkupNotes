@@ -201,7 +201,7 @@ class NoteTitleEdit(QLineEdit):
                 color: #ffffff;
                 font-size: 26px;
                 font-weight: 700;
-                padding: 10px 36px 4px 36px;
+                padding: 8px 4px 4px 4px;
                 selection-background-color: #0a84ff;
             }
             QLineEdit#NoteTitleEdit:focus {
@@ -5825,7 +5825,7 @@ class EditorPanel(QWidget):
                     color: {pal.text_primary};
                     font-size: {scaled_title_pt}px;
                     font-weight: 700;
-                    padding: 10px {scaled_h_pad}px 4px {scaled_h_pad}px;
+                    padding: 8px 4px 4px 4px;
                     selection-background-color: {pal.accent};
                 }}
                 QLineEdit#NoteTitleEdit:focus {{

@@ -22,7 +22,7 @@ class StickyScrollOverlay(QWidget):
         super().__init__(parent=parent)
         self.setObjectName("StickyScrollOverlay")
         self._entries: List[HeadingEntry] = []
-        self._h_padding: int = 36
+        self._h_padding: int = 4
         self._enabled_by_setting: bool = True
 
         self._layout = QVBoxLayout(self)
@@ -41,8 +41,10 @@ class StickyScrollOverlay(QWidget):
             self.setVisible(bool(self._entries))
 
     def set_horizontal_padding(self, padding_px: int) -> None:
-        """Align sticky heading text with the editor's current horizontal padding."""
-        new_pad = max(12, int(padding_px))
+        """Align sticky heading text with QTextDocument's internal margin inside viewport."""
+        # MarkdownEditor's viewport is already inset by QTextEdit's CSS horizontal padding;
+        # only QTextDocument.documentMargin() (4px) remains inside viewport coordinates.
+        new_pad = 4
         if new_pad != self._h_padding:
             self._h_padding = new_pad
             self.refresh_theme()

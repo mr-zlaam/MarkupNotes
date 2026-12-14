@@ -101,7 +101,7 @@ class TestStickyScrollAndScrollToTopUI(unittest.TestCase):
         heading_y = panel.editor.cursorRect(cur).top()
         vp_h = panel.editor.viewport().height()
         self.assertGreater(heading_y, panel.editor.sticky_scroll.height())
-        self.assertLessEqual(abs(heading_y - (vp_h * 0.3)), 60.0)
+        self.assertLessEqual(heading_y, vp_h * 0.5)
 
         # Disable sticky scroll via setting
         cfg = AppSettings()

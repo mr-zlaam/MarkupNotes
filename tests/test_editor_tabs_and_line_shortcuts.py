@@ -257,6 +257,9 @@ class TestEditorTabsAndLineShortcuts(unittest.TestCase):
             self.assertEqual(win.editor.editor._body_placeholder, "Type text or / for commands")
             first_rect = win.editor.editor.cursorRect(win.editor.editor.textCursor())
             self.assertGreater(first_rect.top(), win.editor.title_edit.geometry().bottom())
+            win.editor.title_edit.setCursorPosition(0)
+            title_cr = win.editor.title_edit.cursorRect()
+            self.assertLessEqual(abs(title_cr.left() - first_rect.left()), 4)
 
             win.editor.tab_bar.open_tab(n1, "One", activate=False, emit_signal=False)
             win.editor.tab_bar.open_tab(n2, "Two", activate=True, emit_signal=True)
