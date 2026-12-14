@@ -25,7 +25,7 @@ from utils.path_display import compute_tab_disambiguations
 
 
 MAX_TAB_TITLE_CHARS = 255
-TAB_BAR_HEIGHT = 42
+TAB_BAR_HEIGHT = 34
 
 
 def _cap_tab_title(title: str) -> str:
@@ -62,7 +62,7 @@ class _ScrollableTabBar(QTabBar):
         self.update()
 
     def tabSizeHint(self, index: int) -> QSize:
-        """Size each tab to fit its full title and stacked folder hint (up to 255 chars)."""
+        """Size each tab to fit its full title and subscript folder hint (up to 255 chars)."""
         base_size = super().tabSizeHint(index)
         parts = self._tab_parts.get(index)
         if parts is not None:
@@ -77,74 +77,85 @@ class _ScrollableTabBar(QTabBar):
         text_w = base_fm.horizontalAdvance(base_title)
         if hint:
             hint_font = QFont(self.font())
-            hint_font.setPixelSize(9)
+            hint_font.setPixelSize(8)
             hint_w = QFontMetrics(hint_font).horizontalAdvance(hint)
-            text_w = max(text_w, hint_w)
+            text_w += 5 + hint_w
 
         # Account for left/right QSS padding (12+8), close button (18), gap, and safety margin
         needed_w = max(100, text_w + 58, base_size.width())
         return QSize(needed_w, TAB_BAR_HEIGHT - 1)
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Render tabs, stacking any disambiguation folder hint below the title in a small muted font."""
-        if not any(hint for _title, hint in self._tab_parts.values()):
-            super().paintEvent(event)
-            return
-
+        """Render tabs with subscript disambiguation hint and bottom-only active accent line."""
         pal = get_active_palette()
-        painter = QStylePainter(self)
-        for index in range(self.count()):
-            opt = QStyleOptionTab()
-            self.initStyleOption(opt, index)
-            parts = self._tab_parts.get(index)
-            if not parts or not parts[1]:
+        has_hints = any(hint for _title, hint in self._tab_parts.values())
+        if not has_hints:
+            super().paintEvent(event)
+        else:
+            painter = QStylePainter(self)
+            for index in range(self.count()):
+                opt = QStyleOptionTab()
+                self.initStyleOption(opt, index)
+                parts = self._tab_parts.get(index)
+                if not parts or not parts[1]:
+                    painter.drawControl(QStyle.ControlElement.CE_TabBarTab, opt)
+                    continue
+
+                base_title, hint = parts
+                text_rect = self.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, opt, self)
+                is_selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+                opt.text = ""
                 painter.drawControl(QStyle.ControlElement.CE_TabBarTab, opt)
-                continue
 
-            base_title, hint = parts
-            text_rect = self.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, opt, self)
-            is_selected = bool(opt.state & QStyle.StateFlag.State_Selected)
-            opt.text = ""
-            painter.drawControl(QStyle.ControlElement.CE_TabBarTab, opt)
+                painter.save()
+                base_font = QFont(self.font())
+                hint_font = QFont(self.font())
+                hint_font.setPixelSize(8)
 
-            painter.save()
-            base_font = QFont(self.font())
-            hint_font = QFont(self.font())
-            hint_font.setPixelSize(9)
+                base_fm = QFontMetrics(base_font)
+                hint_fm = QFontMetrics(hint_font)
+                avail_w = max(20, text_rect.width())
+                gap = 5
 
-            base_fm = QFontMetrics(base_font)
-            hint_fm = QFontMetrics(hint_font)
-            avail_w = max(20, text_rect.width())
+                hint_w = hint_fm.horizontalAdvance(hint)
+                max_base_w = max(20, avail_w - hint_w - gap)
+                elided_base = base_fm.elidedText(base_title, Qt.TextElideMode.ElideRight, max_base_w)
+                base_w = base_fm.horizontalAdvance(elided_base)
 
-            line_gap = 1
-            total_h = base_fm.height() + line_gap + hint_fm.height()
-            top_y = text_rect.top() + max(2, (text_rect.height() - total_h) // 2)
+                painter.setFont(base_font)
+                painter.setPen(QColor(pal.text_primary if is_selected else pal.text_secondary))
+                base_rect = QRect(text_rect.left(), text_rect.top(), min(base_w + 2, avail_w), text_rect.height())
+                painter.drawText(
+                    base_rect,
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    elided_base,
+                )
 
-            elided_base = base_fm.elidedText(base_title, Qt.TextElideMode.ElideRight, avail_w)
-            painter.setFont(base_font)
-            painter.setPen(QColor(pal.text_primary if is_selected else pal.text_secondary))
-            base_rect = QRect(text_rect.left(), top_y, avail_w, base_fm.height())
-            painter.drawText(
-                base_rect,
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                elided_base,
-            )
+                rem_x = text_rect.left() + base_w + gap
+                rem_w = text_rect.right() - rem_x + 1
+                if rem_w > 4:
+                    elided_hint = hint_fm.elidedText(hint, Qt.TextElideMode.ElideMiddle, rem_w)
+                    painter.setFont(hint_font)
+                    painter.setPen(QColor(pal.text_muted))
+                    base_center_y = text_rect.top() + (text_rect.height() - base_fm.height()) // 2
+                    sub_y = base_center_y + base_fm.ascent() - hint_fm.ascent() + 3
+                    hint_rect = QRect(rem_x, sub_y, rem_w, hint_fm.height())
+                    painter.drawText(
+                        hint_rect,
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        elided_hint,
+                    )
+                painter.restore()
 
-            elided_hint = hint_fm.elidedText(hint, Qt.TextElideMode.ElideMiddle, avail_w)
-            painter.setFont(hint_font)
-            painter.setPen(QColor(pal.text_muted))
-            hint_rect = QRect(
-                text_rect.left(),
-                top_y + base_fm.height() + line_gap,
-                avail_w,
-                hint_fm.height(),
-            )
-            painter.drawText(
-                hint_rect,
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                elided_hint,
-            )
-            painter.restore()
+        cur_idx = self.currentIndex()
+        if cur_idx >= 0:
+            tab_rect = self.tabRect(cur_idx)
+            if tab_rect.isValid():
+                accent_painter = QStylePainter(self)
+                accent_painter.fillRect(
+                    QRect(tab_rect.left(), tab_rect.bottom() - 1, tab_rect.width(), 2),
+                    QColor(pal.accent),
+                )
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         """Show pointing-hand cursor when hovering over a tab."""
@@ -235,7 +246,7 @@ class EditorTabBar(QWidget):
                 border-right: 1px solid {pal.bg_surface};
                 padding: 0px 8px 0px 12px;
                 min-width: 100px;
-                height: 41px;
+                height: 33px;
                 font-size: 12px;
             }}
             QTabBar#EditorTabBar::tab:hover {{

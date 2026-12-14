@@ -109,7 +109,7 @@ class TestTabBarAndBreadcrumbsUI(unittest.TestCase):
             self.assertEqual(len(bar.tab_bar.tabText(1)), 255)
             self.assertTrue(bar.tab_bar.tabText(1).endswith("..."))
             self.assertGreater(bar.tab_bar.tabSizeHint(0).width(), 300)
-            self.assertGreaterEqual(bar.tab_bar.height(), 42)
+            self.assertEqual(bar.tab_bar.height(), 34)
             bar.deleteLater()
 
     def test_long_folder_hint_is_not_truncated_under_short_title(self) -> None:
@@ -131,18 +131,24 @@ class TestTabBarAndBreadcrumbsUI(unittest.TestCase):
             from PyQt6.QtGui import QFont, QFontMetrics
             from PyQt6.QtWidgets import QStyle, QStyleOptionTab
 
+            base_font = QFont(bar.tab_bar.font())
+            base_font.setPixelSize(12)
             hint_font = QFont(bar.tab_bar.font())
-            hint_font.setPixelSize(9)
-            hint_w = QFontMetrics(hint_font).horizontalAdvance("ADVENTUREMODE")
+            hint_font.setPixelSize(8)
+            needed_w = (
+                QFontMetrics(base_font).horizontalAdvance("Bugs")
+                + 5
+                + QFontMetrics(hint_font).horizontalAdvance("ADVENTUREMODE")
+            )
 
-            bar.resize(800, 42)
+            bar.resize(800, 34)
             bar.show()
             QApplication.processEvents()
 
             opt = QStyleOptionTab()
             bar.tab_bar.initStyleOption(opt, 1)
             text_rect = bar.tab_bar.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, opt, bar.tab_bar)
-            self.assertGreaterEqual(text_rect.width(), hint_w)
+            self.assertGreaterEqual(text_rect.width(), needed_w)
             self.assertEqual(bar.tab_disambiguation_hint(1), "ADVENTUREMODE")
             bar.deleteLater()
 

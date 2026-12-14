@@ -4625,24 +4625,10 @@ class EditorPanel(QWidget):
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.setSpacing(0)
 
-        # Horizontally scrollable Obsidian / VS Code-style tab strip
-        self.tab_bar = EditorTabBar(parent=self)
-        outer_layout.addWidget(self.tab_bar)
-
-        # VS Code-style breadcrumb path bar at the top of the active file
-        self.breadcrumb_bar = BreadcrumbBar(parent=self)
-        self.breadcrumb_bar.folder_clicked.connect(self.folder_breadcrumb_clicked.emit)
-        outer_layout.addWidget(self.breadcrumb_bar)
-
-        body_container = QWidget(parent=self)
-        layout = QVBoxLayout(body_container)
-        layout.setContentsMargins(16, 8, 16, 12)
-        layout.setSpacing(6)
-        outer_layout.addWidget(body_container, stretch=1)
-
-        # Header bar (Folder name, word count, delete button)
-        header = QHBoxLayout()
-        header.setContentsMargins(0, 0, 0, 0)
+        # Top header bar (Folder/meta info, word count, action icons) placed above tabs
+        header_container = QWidget(parent=self)
+        header = QHBoxLayout(header_container)
+        header.setContentsMargins(16, 6, 16, 4)
         header.setSpacing(6)
 
         # Button to expand notes list when collapsed
@@ -4727,7 +4713,22 @@ class EditorPanel(QWidget):
         self.settings_btn.clicked.connect(self.settings_requested.emit)
         header.addWidget(self.settings_btn)
 
-        layout.addLayout(header)
+        outer_layout.addWidget(header_container)
+
+        # Horizontally scrollable Obsidian / VS Code-style tab strip
+        self.tab_bar = EditorTabBar(parent=self)
+        outer_layout.addWidget(self.tab_bar)
+
+        # VS Code-style breadcrumb path bar at the top of the active file
+        self.breadcrumb_bar = BreadcrumbBar(parent=self)
+        self.breadcrumb_bar.folder_clicked.connect(self.folder_breadcrumb_clicked.emit)
+        outer_layout.addWidget(self.breadcrumb_bar)
+
+        body_container = QWidget(parent=self)
+        layout = QVBoxLayout(body_container)
+        layout.setContentsMargins(16, 4, 16, 12)
+        layout.setSpacing(6)
+        outer_layout.addWidget(body_container, stretch=1)
 
         # Frameless note title input (Notion/Craft aesthetic) — always enabled so users can title new notes on empty canvas
         self.title_edit = NoteTitleEdit(parent=self)
