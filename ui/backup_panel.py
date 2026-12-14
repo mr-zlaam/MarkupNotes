@@ -57,8 +57,9 @@ class ToggleSwitch(QCheckBox):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
+        pal = get_active_palette()
         is_on = self.isChecked()
-        track_color = QColor("#30d158") if is_on else QColor("#3a3a40")
+        track_color = QColor("#30d158") if is_on else QColor(pal.border_strong)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(track_color)
         painter.drawRoundedRect(0, 1, 34, 16, 8, 8)
@@ -83,12 +84,14 @@ class ChangeItemDelegate(QStyledItemDelegate):
         is_hover = bool(option.state & option.state.State_MouseOver)
         is_selected = bool(option.state & option.state.State_Selected)
 
+        pal = get_active_palette()
+        is_dark = pal.name == "dark"
         if is_selected:
-            painter.setBrush(QColor("#2a2a2e"))
+            painter.setBrush(QColor(pal.bg_selected))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(rect, 6, 6)
         elif is_hover:
-            painter.setBrush(QColor("#242428"))
+            painter.setBrush(QColor(pal.bg_hover))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(rect, 6, 6)
 
@@ -97,7 +100,7 @@ class ChangeItemDelegate(QStyledItemDelegate):
         badge = index.data(Qt.ItemDataRole.UserRole + 1) or "Edited"
 
         if badge == "Clean":
-            painter.setPen(QColor("#7a7a82"))
+            painter.setPen(QColor(pal.text_muted))
             f = QFont(option.font)
             f.setPointSize(10)
             painter.setFont(f)
@@ -106,10 +109,10 @@ class ChangeItemDelegate(QStyledItemDelegate):
             return
 
         # Markdown icon
-        icon_pix = create_markdown_icon("#8e8e93", size=13).pixmap(13, 13)
+        icon_pix = create_markdown_icon(pal.text_muted, size=13).pixmap(13, 13)
         painter.drawPixmap(rect.left() + 8, rect.top() + (rect.height() - 13) // 2, icon_pix)
 
-        painter.setPen(QColor("#ececec"))
+        painter.setPen(QColor(pal.text_primary))
         f = QFont(option.font)
         f.setPointSize(10)
         f.setBold(False)
@@ -128,11 +131,23 @@ class ChangeItemDelegate(QStyledItemDelegate):
         b_rect = QRectF(float(bx), float(by), float(b_w), float(b_h))
 
         if badge == "New":
-            bg_col, txt_col = QColor("#14321d"), QColor("#56d364")
+            bg_col, txt_col = (
+                (QColor("#14321d"), QColor("#56d364"))
+                if is_dark
+                else (QColor("#e6f6eb"), QColor("#16793b"))
+            )
         elif badge == "Deleted":
-            bg_col, txt_col = QColor("#381a1f"), QColor("#f85149")
+            bg_col, txt_col = (
+                (QColor("#381a1f"), QColor("#f85149"))
+                if is_dark
+                else (QColor("#fdecec"), QColor("#b42318"))
+            )
         else:
-            bg_col, txt_col = QColor("#14283c"), QColor("#58a6ff")
+            bg_col, txt_col = (
+                (QColor("#14283c"), QColor("#58a6ff"))
+                if is_dark
+                else (QColor("#e8f1ff"), QColor("#0a66c2"))
+            )
 
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(bg_col)
@@ -162,12 +177,13 @@ class HistoryItemDelegate(QStyledItemDelegate):
         is_hover = bool(option.state & option.state.State_MouseOver)
         is_selected = bool(option.state & option.state.State_Selected)
 
+        pal = get_active_palette()
         if is_selected:
-            painter.setBrush(QColor("#2a2a2e"))
+            painter.setBrush(QColor(pal.bg_selected))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(rect, 6, 6)
         elif is_hover:
-            painter.setBrush(QColor("#242428"))
+            painter.setBrush(QColor(pal.bg_hover))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(rect, 6, 6)
 
@@ -175,7 +191,7 @@ class HistoryItemDelegate(QStyledItemDelegate):
         sub = index.data(Qt.ItemDataRole.UserRole + 1) or ""
 
         # Line 1: Message
-        painter.setPen(QColor("#ececec"))
+        painter.setPen(QColor(pal.text_primary))
         f = QFont(option.font)
         f.setPointSize(10)
         f.setBold(False)
@@ -185,7 +201,7 @@ class HistoryItemDelegate(QStyledItemDelegate):
         painter.drawText(rect.left() + 8, rect.top() + 18, elided_msg)
 
         # Line 2: Subtitle
-        painter.setPen(QColor("#7a7a82"))
+        painter.setPen(QColor(pal.text_muted))
         sf = QFont(option.font)
         sf.setPointSize(9)
         painter.setFont(sf)
@@ -349,6 +365,36 @@ class BackupPanel(QWidget):
             }}
         """)
 
+        if hasattr(self, "account_title"):
+            self.account_title.setStyleSheet(f"color: {pal.text_primary}; font-size: 12px; font-weight: 600;")
+        if hasattr(self, "account_subtitle"):
+            self.account_subtitle.setStyleSheet(f"color: {pal.text_muted}; font-size: 10px;")
+        if hasattr(self, "auto_card"):
+            self.auto_card.setStyleSheet(f"""
+                QWidget#AutoBackupCard {{
+                    background-color: {pal.bg_card};
+                    border: 1px solid {pal.border_subtle};
+                    border-radius: 8px;
+                }}
+            """)
+        if hasattr(self, "lbl_auto_title"):
+            self.lbl_auto_title.setStyleSheet(f"color: {pal.text_primary}; font-size: 11px; font-weight: 600;")
+        if hasattr(self, "lbl_auto_subtitle"):
+            self.lbl_auto_subtitle.setStyleSheet(f"color: {pal.text_muted}; font-size: 10px;")
+        if hasattr(self, "_div1"):
+            self._div1.setStyleSheet(f"background-color: {pal.border_subtle};")
+        if hasattr(self, "_div2"):
+            self._div2.setStyleSheet(f"background-color: {pal.border_subtle};")
+        if hasattr(self, "changes_badge"):
+            self.changes_badge.setStyleSheet(
+                f"background-color: {pal.bg_hover}; color: {pal.text_secondary}; border-radius: 7px; "
+                "padding: 1px 6px; font-size: 9px; font-weight: 600;"
+            )
+        if hasattr(self, "changes_list"):
+            self.changes_list.viewport().update()
+        if hasattr(self, "history_list"):
+            self.history_list.viewport().update()
+
     def _init_ui(self) -> None:
         self._apply_styles()
 
@@ -399,11 +445,9 @@ class BackupPanel(QWidget):
         info_vbox = QVBoxLayout()
         info_vbox.setSpacing(1)
         self.account_title = QLabel("Checking...", parent=self)
-        self.account_title.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: 600;")
         info_vbox.addWidget(self.account_title)
 
         self.account_subtitle = QLabel("Local vault", parent=self)
-        self.account_subtitle.setStyleSheet("color: #7a7a82; font-size: 10px;")
         info_vbox.addWidget(self.account_subtitle)
         self.account_row.addLayout(info_vbox)
 
@@ -447,44 +491,34 @@ class BackupPanel(QWidget):
         layout.addLayout(sync_vbox)
 
         # 3b. Auto-Backup Toggle Card
-        auto_card = QWidget(parent=self)
-        auto_card.setObjectName("AutoBackupCard")
-        auto_card.setStyleSheet("""
-            QWidget#AutoBackupCard {
-                background-color: #242428;
-                border: 1px solid #2e2e34;
-                border-radius: 8px;
-            }
-        """)
-        auto_layout = QHBoxLayout(auto_card)
+        self.auto_card = QWidget(parent=self)
+        self.auto_card.setObjectName("AutoBackupCard")
+        auto_layout = QHBoxLayout(self.auto_card)
         auto_layout.setContentsMargins(10, 7, 10, 7)
         auto_layout.setSpacing(8)
 
         auto_vbox = QVBoxLayout()
         auto_vbox.setSpacing(1)
-        self.lbl_auto_title = QLabel("Automatic Backup", parent=auto_card)
-        self.lbl_auto_title.setStyleSheet("color: #ececec; font-size: 11px; font-weight: 600;")
+        self.lbl_auto_title = QLabel("Automatic Backup", parent=self.auto_card)
         auto_vbox.addWidget(self.lbl_auto_title)
 
-        self.lbl_auto_subtitle = QLabel("Auto-sync to GitHub on edit", parent=auto_card)
-        self.lbl_auto_subtitle.setStyleSheet("color: #7a7a82; font-size: 10px;")
+        self.lbl_auto_subtitle = QLabel("Auto-sync to GitHub on edit", parent=self.auto_card)
         auto_vbox.addWidget(self.lbl_auto_subtitle)
         auto_layout.addLayout(auto_vbox)
 
         auto_layout.addStretch()
 
-        self.toggle_auto_backup = ToggleSwitch(parent=auto_card)
+        self.toggle_auto_backup = ToggleSwitch(parent=self.auto_card)
         self.toggle_auto_backup.setToolTip("Automatically sync and push changes to GitHub when notes are edited")
         self.toggle_auto_backup.setCursor(Qt.CursorShape.PointingHandCursor)
         auto_layout.addWidget(self.toggle_auto_backup)
 
-        layout.addWidget(auto_card)
+        layout.addWidget(self.auto_card)
 
         # Separator line 1
-        div1 = QLabel(parent=self)
-        div1.setFixedHeight(1)
-        div1.setStyleSheet("background-color: #2b2b2b;")
-        layout.addWidget(div1)
+        self._div1 = QLabel(parent=self)
+        self._div1.setFixedHeight(1)
+        layout.addWidget(self._div1)
 
         # 4. Changes Section
         changes_header = QHBoxLayout()
@@ -494,10 +528,6 @@ class BackupPanel(QWidget):
         changes_header.addWidget(self.lbl_changes_title)
 
         self.changes_badge = QLabel("0", parent=self)
-        self.changes_badge.setStyleSheet(
-            "background-color: #2a2a2e; color: #a0a0a8; border-radius: 7px; "
-            "padding: 1px 6px; font-size: 9px; font-weight: 600;"
-        )
         changes_header.addWidget(self.changes_badge)
 
         changes_header.addStretch()
@@ -518,10 +548,9 @@ class BackupPanel(QWidget):
         layout.addWidget(self.changes_list)
 
         # Separator line 2
-        div2 = QLabel(parent=self)
-        div2.setFixedHeight(1)
-        div2.setStyleSheet("background-color: #2b2b2b;")
-        layout.addWidget(div2)
+        self._div2 = QLabel(parent=self)
+        self._div2.setFixedHeight(1)
+        layout.addWidget(self._div2)
 
         # 5. Version History Section
         history_header = QHBoxLayout()
@@ -537,6 +566,7 @@ class BackupPanel(QWidget):
         self.history_list.setItemDelegate(HistoryItemDelegate(self))
         self.history_list.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
         layout.addWidget(self.history_list)
+        self._apply_styles()
 
     def refresh_status(self) -> None:
         """Poll Git repository state, refresh changes, commit history, and GitHub account info."""
