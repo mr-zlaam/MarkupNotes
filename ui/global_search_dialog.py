@@ -81,17 +81,23 @@ class _SearchResultDelegate(QStyledItemDelegate):
             badge_h,
         )
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#2c2c34") if not is_selected else QColor("#1b4573"))
+        if is_selected:
+            badge_bg = QColor("#1b4573") if pal.is_dark else QColor("#dbeafe")
+            badge_fg = QColor("#dbeafe") if pal.is_dark else QColor("#1d4ed8")
+        else:
+            badge_bg = QColor(pal.bg_hover)
+            badge_fg = QColor(pal.text_muted)
+        painter.setBrush(badge_bg)
         painter.drawRoundedRect(badge_rect, 4.0, 4.0)
         painter.setFont(meta_font)
-        painter.setPen(QColor("#a8a8b2") if not is_selected else QColor("#dbeafe"))
+        painter.setPen(badge_fg)
         painter.drawText(badge_rect, int(Qt.AlignmentFlag.AlignCenter), line_badge)
 
         left_x = float(rect.left()) + 10.0
         max_header_w = max(60.0, badge_rect.left() - left_x - 8.0)
 
         painter.setFont(title_font)
-        painter.setPen(QColor("#f5f5f7"))
+        painter.setPen(QColor(pal.text_primary))
         title_str = title_fm.elidedText(match.note_title, Qt.TextElideMode.ElideRight, int(max_header_w))
         title_y = float(rect.top()) + 20.0
         painter.drawText(int(left_x), int(title_y), title_str)
@@ -102,7 +108,7 @@ class _SearchResultDelegate(QStyledItemDelegate):
             rem_w = max_header_w - title_w - 8.0
             if rem_w > 30.0:
                 painter.setFont(meta_font)
-                painter.setPen(QColor("#7e7e88"))
+                painter.setPen(QColor(pal.text_muted))
                 folder_str = meta_fm.elidedText(parent_rel, Qt.TextElideMode.ElideMiddle, int(rem_w))
                 painter.drawText(int(left_x + title_w + 8.0), int(title_y), folder_str)
 
@@ -132,7 +138,7 @@ class _SearchResultDelegate(QStyledItemDelegate):
         cur_x = left_x
 
         if before:
-            painter.setPen(QColor("#9c9ca6"))
+            painter.setPen(QColor(pal.text_secondary))
             painter.drawText(int(cur_x), int(snip_y), before)
             cur_x += snip_fm.horizontalAdvance(before)
 
@@ -140,15 +146,17 @@ class _SearchResultDelegate(QStyledItemDelegate):
             hit_w = snip_fm.horizontalAdvance(hit)
             hl_rect = QRectF(cur_x - 1.5, snip_y - snip_fm.ascent() - 1.0, hit_w + 3.0, snip_fm.height() + 2.0)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(229, 169, 60, 70))
+            hl_bg = QColor(229, 169, 60, 70) if pal.is_dark else QColor(250, 204, 21, 120)
+            hl_fg = QColor("#ffd670") if pal.is_dark else QColor("#92400e")
+            painter.setBrush(hl_bg)
             painter.drawRoundedRect(hl_rect, 3.0, 3.0)
-            painter.setPen(QColor("#ffd670"))
+            painter.setPen(hl_fg)
             painter.drawText(int(cur_x), int(snip_y), hit)
             cur_x += hit_w
 
         if after and cur_x < max_snip_x:
             rem_w = max_snip_x - cur_x
-            painter.setPen(QColor("#9c9ca6"))
+            painter.setPen(QColor(pal.text_secondary))
             elided_after = snip_fm.elidedText(after, Qt.TextElideMode.ElideRight, int(rem_w))
             painter.drawText(int(cur_x), int(snip_y), elided_after)
 

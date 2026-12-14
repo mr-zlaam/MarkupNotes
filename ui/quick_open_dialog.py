@@ -55,7 +55,7 @@ class _QuickOpenDelegate(QStyledItemDelegate):
             painter.drawRoundedRect(rect, 6, 6)
 
         # Markdown icon
-        icon_pix = create_markdown_icon("#60a5fa" if is_selected else "#8e8e93", size=14).pixmap(14, 14)
+        icon_pix = create_markdown_icon(pal.accent if is_selected else pal.text_muted, size=14).pixmap(14, 14)
         painter.drawPixmap(rect.left() + 10, rect.top() + (rect.height() - 14) // 2, icon_pix)
 
         right_bound = float(rect.right()) - 10.0
@@ -70,10 +70,16 @@ class _QuickOpenDelegate(QStyledItemDelegate):
             bh = 18.0
             b_rect = QRectF(right_bound - bw, float(rect.top()) + (rect.height() - bh) / 2.0, bw, bh)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#1a3b5c") if is_selected else QColor("#2a2a32"))
+            if is_selected:
+                pill_bg = QColor("#1a3b5c") if pal.is_dark else QColor("#dbeafe")
+                pill_fg = QColor("#93c5fd") if pal.is_dark else QColor("#1d4ed8")
+            else:
+                pill_bg = QColor(pal.bg_hover)
+                pill_fg = QColor(pal.text_muted)
+            painter.setBrush(pill_bg)
             painter.drawRoundedRect(b_rect, 4.0, 4.0)
             painter.setFont(meta_font)
-            painter.setPen(QColor("#93c5fd") if is_selected else QColor("#8e8e93"))
+            painter.setPen(pill_fg)
             painter.drawText(b_rect, int(Qt.AlignmentFlag.AlignCenter), badge)
             right_bound = b_rect.left() - 8.0
 
@@ -94,12 +100,12 @@ class _QuickOpenDelegate(QStyledItemDelegate):
                 break
             if idx in matched_set:
                 painter.setFont(bold_font)
-                painter.setPen(QColor("#60a5fa"))
+                painter.setPen(QColor(pal.accent))
                 painter.drawText(int(cur_x), int(baseline_y), ch)
                 cur_x += bold_fm.horizontalAdvance(ch)
             else:
                 painter.setFont(base_font)
-                painter.setPen(QColor("#f5f5f7") if is_selected else QColor("#e5e5ea"))
+                painter.setPen(QColor(pal.text_primary if is_selected else pal.text_editor))
                 painter.drawText(int(cur_x), int(baseline_y), ch)
                 cur_x += base_fm.horizontalAdvance(ch)
 
@@ -107,7 +113,7 @@ class _QuickOpenDelegate(QStyledItemDelegate):
         if cand.folder_label and cur_x + 18.0 < right_bound:
             rem_w = right_bound - (cur_x + 10.0)
             painter.setFont(meta_font)
-            painter.setPen(QColor("#8e8e98"))
+            painter.setPen(QColor(pal.text_muted))
             elided_folder = meta_fm.elidedText(cand.folder_label, Qt.TextElideMode.ElideMiddle, int(rem_w))
             painter.drawText(int(cur_x + 10.0), int(baseline_y), elided_folder)
 
