@@ -55,6 +55,7 @@ class EditorConfig:
     tab_size: int = 2
     auto_save_delay_ms: int = 400
     horizontal_padding: int = 36
+    show_breadcrumbs: bool = True
 
 
 @dataclass
@@ -149,6 +150,7 @@ class AppSettings:
             tab_size=int(ed_data.get("tab_size", 2)),
             auto_save_delay_ms=int(ed_data.get("auto_save_delay_ms", 400)),
             horizontal_padding=int(ed_data.get("horizontal_padding", 36)),
+            show_breadcrumbs=bool(ed_data.get("show_breadcrumbs", True)),
         )
 
         md_data = data.get("markdown", {})

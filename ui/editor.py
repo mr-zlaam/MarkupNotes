@@ -55,6 +55,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.note import Note
+from ui.breadcrumb_bar import BreadcrumbBar
 from ui.context_menu import ModernContextMenu
 from ui.date_picker import ModernDatePickerDialog
 from ui.dialogs import ModernLinkDialog
@@ -236,6 +237,7 @@ class MarkdownEditor(QTextEdit):
     pin_active_note_requested = pyqtSignal()
     image_pasted = pyqtSignal()
     external_files_dropped = pyqtSignal(list)  # Emits List[Path]
+    folder_breadcrumb_clicked = pyqtSignal(Path)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
@@ -4579,6 +4581,7 @@ class EditorPanel(QWidget):
     pin_active_note_requested = pyqtSignal()
     image_pasted = pyqtSignal()
     external_files_dropped = pyqtSignal(list)  # Emits List[Path]
+    folder_breadcrumb_clicked = pyqtSignal(Path)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
@@ -4625,6 +4628,11 @@ class EditorPanel(QWidget):
         # Horizontally scrollable Obsidian / VS Code-style tab strip
         self.tab_bar = EditorTabBar(parent=self)
         outer_layout.addWidget(self.tab_bar)
+
+        # VS Code-style breadcrumb path bar at the top of the active file
+        self.breadcrumb_bar = BreadcrumbBar(parent=self)
+        self.breadcrumb_bar.folder_clicked.connect(self.folder_breadcrumb_clicked.emit)
+        outer_layout.addWidget(self.breadcrumb_bar)
 
         body_container = QWidget(parent=self)
         layout = QVBoxLayout(body_container)
@@ -5172,6 +5180,8 @@ class EditorPanel(QWidget):
             self._active_cached_path = new_path
         if hasattr(self, "tab_bar"):
             self.tab_bar.update_tab_path(old_path, new_path, new_path.stem)
+        if hasattr(self, "breadcrumb_bar") and self._current_note is not None and self._current_note.path == new_path:
+            self.breadcrumb_bar.set_path(new_path, self.editor._vault_root)
 
     def rename_cached_folder(self, old_folder: Path, new_folder: Path) -> None:
         """Re-key all cached note entries and open tabs inside old_folder when the folder is moved."""
@@ -5184,6 +5194,8 @@ class EditorPanel(QWidget):
                 pass
         if hasattr(self, "tab_bar"):
             self.tab_bar.update_folder_prefix(old_folder, new_folder)
+        if hasattr(self, "breadcrumb_bar") and self._current_note is not None:
+            self.breadcrumb_bar.set_path(self._current_note.path, self.editor._vault_root)
 
     def invalidate_note_cache(self, path: Path) -> None:
         """Evict a specific note from the document cache."""
@@ -5419,7 +5431,12 @@ class EditorPanel(QWidget):
             self.word_count_label.setText("0 words")
             self.editor._transient_scrollbar.hide_immediately()
             self.editor.blockSignals(False)
+            if hasattr(self, "breadcrumb_bar"):
+                self.breadcrumb_bar.set_path(None, self.editor._vault_root)
             return
+
+        if hasattr(self, "breadcrumb_bar"):
+            self.breadcrumb_bar.set_path(note.path, self.editor._vault_root)
 
         self.export_btn.setEnabled(True)
         self.title_edit.setEnabled(True)
@@ -5513,11 +5530,18 @@ class EditorPanel(QWidget):
         self.editor._vault_root = root_dir
         if self.editor._note_dir is None:
             self.editor._note_dir = root_dir
+        if hasattr(self, "tab_bar"):
+            self.tab_bar.set_root_dir(root_dir)
+        if hasattr(self, "breadcrumb_bar"):
+            cur_path = self._current_note.path if self._current_note is not None else None
+            self.breadcrumb_bar.set_path(cur_path, root_dir)
 
     def update_meta(self, note: Note) -> None:
         """Update only the metadata header without reloading the editor document."""
         self._current_note = note
         self.editor._note_dir = note.path.parent
+        if hasattr(self, "breadcrumb_bar"):
+            self.breadcrumb_bar.set_path(note.path, self.editor._vault_root)
         self.export_btn.setEnabled(True)
         self.title_edit.setEnabled(True)
         folder_name = note.path.parent.name
@@ -5668,6 +5692,8 @@ class EditorPanel(QWidget):
             """)
             self.editor._horizontal_padding = scaled_h_pad
             self.editor._refresh_editor_style()
+            if hasattr(self, "breadcrumb_bar"):
+                self.breadcrumb_bar.set_enabled_by_setting(getattr(config.editor, "show_breadcrumbs", True))
 
         # Scale status/metadata labels proportionally
         pal = get_active_palette()
@@ -5676,6 +5702,8 @@ class EditorPanel(QWidget):
         self.word_count_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px; padding-right: 6px;")
         if hasattr(self, "tab_bar"):
             self.tab_bar._apply_styles()
+        if hasattr(self, "breadcrumb_bar"):
+            self.breadcrumb_bar.refresh_theme()
 
         self.editor.highlighter.ui_scale = ui_scale
 

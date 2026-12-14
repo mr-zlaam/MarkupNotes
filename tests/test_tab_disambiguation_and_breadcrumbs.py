@@ -1,0 +1,129 @@
+"""Tests for VS Code-style tab disambiguation and editor breadcrumb bar."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication
+
+from core.config import AppSettings
+from ui.breadcrumb_bar import BreadcrumbBar
+from ui.tab_bar import EditorTabBar
+from utils.path_display import build_breadcrumb_segments, compute_tab_disambiguations
+
+
+class TestPathDisplayHelpers(unittest.TestCase):
+    def test_unique_titles_have_empty_hints(self) -> None:
+        root = Path("/vault")
+        entries = [
+            (root / "alpha.md", "alpha"),
+            (root / "sub" / "beta.md", "beta"),
+        ]
+        self.assertEqual(compute_tab_disambiguations(entries, root_dir=root), ["", ""])
+
+    def test_duplicate_titles_use_root_dot_slash_and_folder_name(self) -> None:
+        root = Path("/vault")
+        entries = [
+            (root / "website" / "Main.md", "Main"),
+            (root / "Main.md", "Main"),
+        ]
+        self.assertEqual(
+            compute_tab_disambiguations(entries, root_dir=root),
+            ["website", "./"],
+        )
+
+    def test_nested_duplicate_folders_expand_until_unique(self) -> None:
+        root = Path("/vault")
+        entries = [
+            (root / "work" / "docs" / "notes.md", "notes"),
+            (root / "personal" / "docs" / "notes.md", "notes"),
+        ]
+        self.assertEqual(
+            compute_tab_disambiguations(entries, root_dir=root),
+            ["work/docs", "personal/docs"],
+        )
+
+    def test_build_breadcrumb_segments_inside_vault(self) -> None:
+        root = Path("/tmp/my_vault")
+        note = root / "work" / "2026" / "plan.md"
+        segs = build_breadcrumb_segments(note, root_dir=root)
+        self.assertEqual(
+            [(lbl, p.name) for lbl, p in segs],
+            [("my_vault", "my_vault"), ("work", "work"), ("2026", "2026"), ("plan.md", "plan.md")],
+        )
+
+
+class TestTabBarAndBreadcrumbsUI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication(sys.argv)
+
+    def test_tab_bar_updates_hints_on_open_and_close(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "website").mkdir()
+            p1 = root / "Main.md"
+            p2 = root / "website" / "Main.md"
+            p1.write_text("# Root", encoding="utf-8")
+            p2.write_text("# Web", encoding="utf-8")
+
+            bar = EditorTabBar()
+            bar.set_root_dir(root)
+            bar.open_tab(p1, "Main")
+            self.assertEqual(bar.tab_bar.tabText(0), "Main")
+
+            bar.open_tab(p2, "Main")
+            self.assertEqual(bar.tab_bar.tabText(0), "Main  ./")
+            self.assertEqual(bar.tab_bar.tabText(1), "Main  website")
+
+            bar.close_tab(p2)
+            self.assertEqual(bar.tab_bar.tabText(0), "Main")
+            bar.deleteLater()
+
+    def test_breadcrumb_bar_visibility_and_folder_click(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sub = root / "projects"
+            sub.mkdir()
+            note = sub / "roadmap.md"
+            note.write_text("# Roadmap", encoding="utf-8")
+
+            bc = BreadcrumbBar()
+            clicked: list[Path] = []
+            bc.folder_clicked.connect(clicked.append)
+
+            bc.set_path(note, root_dir=root)
+            self.assertTrue(bc.isVisibleTo(bc) or not bc.isHidden())
+
+            bc.set_enabled_by_setting(False)
+            self.assertTrue(bc.isHidden())
+
+            bc.set_enabled_by_setting(True)
+            self.assertFalse(bc.isHidden())
+
+            # Click the "projects" segment button
+            buttons = bc.findChildren(type(bc.findChildren(object)[0])) if False else []
+            from PyQt6.QtWidgets import QPushButton
+
+            buttons = bc.findChildren(QPushButton)
+            self.assertEqual([b.text() for b in buttons], [root.name, "projects"])
+            buttons[1].click()
+            self.assertEqual(clicked, [sub.resolve()])
+            bc.deleteLater()
+
+    def test_config_show_breadcrumbs_default_and_roundtrip(self) -> None:
+        default_cfg = AppSettings()
+        self.assertTrue(default_cfg.editor.show_breadcrumbs)
+
+        disabled_cfg = AppSettings.from_dict({"editor": {"show_breadcrumbs": False}})
+        self.assertFalse(disabled_cfg.editor.show_breadcrumbs)
+
+
+if __name__ == "__main__":
+    unittest.main()

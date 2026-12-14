@@ -188,6 +188,7 @@ class MainWindow(QMainWindow):
         self.editor.tab_bar.close_all_requested.connect(self._on_close_all_tabs)
         self.editor.tab_bar.new_tab_requested.connect(self._on_create_note)
         self.editor.tab_bar.tabs_changed.connect(self._schedule_session_save)
+        self.editor.folder_breadcrumb_clicked.connect(self._on_breadcrumb_folder_clicked)
 
         # Multi-key shortcut chord state (e.g. Ctrl+K, Ctrl+W to close all tabs)
         self._pending_chord: Optional[str] = None
@@ -1308,6 +1309,17 @@ class MainWindow(QMainWindow):
                     self._on_toggle_pin_folder(folder)
                     return
         self._on_toggle_pin_active_note()
+
+    def _on_breadcrumb_folder_clicked(self, folder_path: Path) -> None:
+        """Navigate sidebar/notes list to the clicked breadcrumb folder."""
+        try:
+            is_root = folder_path.resolve() == self.storage.root_dir.resolve()
+        except OSError:
+            is_root = folder_path == self.storage.root_dir
+        if is_root:
+            self.sidebar.select_all_notes()
+        else:
+            self._on_folder_selected(folder_path)
 
     def _on_folder_selected(self, folder: Optional[Path]) -> None:
         self.flush_pending_save()

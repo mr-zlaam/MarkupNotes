@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QPoint, Qt, pyqtSignal
-from PyQt6.QtGui import QMouseEvent, QWheelEvent
+from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPaintEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyleOptionTab,
+    QStylePainter,
     QTabBar,
     QWidget,
 )
@@ -18,6 +21,7 @@ from PyQt6.QtWidgets import (
 from ui.context_menu import ModernContextMenu
 from ui.theme import get_active_palette
 from utils.icons import create_close_icon, create_plus_icon
+from utils.path_display import compute_tab_disambiguations
 
 
 class _ScrollableTabBar(QTabBar):
@@ -38,6 +42,72 @@ class _ScrollableTabBar(QTabBar):
         self.setMouseTracking(True)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
+        self._tab_parts: Dict[int, Tuple[str, str]] = {}
+
+    def set_tab_parts(self, parts_by_index: Dict[int, Tuple[str, str]]) -> None:
+        """Store (base_title, disambiguation_hint) per tab index for custom label painting."""
+        self._tab_parts = parts_by_index
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """Render tabs, drawing any disambiguation folder hint in a muted smaller font."""
+        if not any(hint for _title, hint in self._tab_parts.values()):
+            super().paintEvent(event)
+            return
+
+        pal = get_active_palette()
+        painter = QStylePainter(self)
+        for index in range(self.count()):
+            opt = QStyleOptionTab()
+            self.initStyleOption(opt, index)
+            parts = self._tab_parts.get(index)
+            if not parts or not parts[1]:
+                painter.drawControl(QStyle.ControlElement.CE_TabBarTab, opt)
+                continue
+
+            base_title, hint = parts
+            text_rect = self.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, opt, self)
+            is_selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+            opt.text = ""
+            painter.drawControl(QStyle.ControlElement.CE_TabBarTab, opt)
+
+            painter.save()
+            base_font = QFont(self.font())
+            hint_font = QFont(self.font())
+            if hint_font.pointSize() > 8:
+                hint_font.setPointSize(hint_font.pointSize() - 1)
+
+            base_fm = QFontMetrics(base_font)
+            hint_fm = QFontMetrics(hint_font)
+            gap = 6
+            avail_w = max(0, text_rect.width())
+            hint_w = hint_fm.horizontalAdvance(hint)
+            max_base_w = max(24, avail_w - hint_w - gap)
+            elided_base = base_fm.elidedText(base_title, Qt.TextElideMode.ElideRight, max_base_w)
+            base_w = base_fm.horizontalAdvance(elided_base)
+
+            painter.setFont(base_font)
+            painter.setPen(QColor(pal.text_primary if is_selected else pal.text_secondary))
+            base_rect = QRect(text_rect.left(), text_rect.top(), min(base_w + 2, avail_w), text_rect.height())
+            painter.drawText(
+                base_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                elided_base,
+            )
+
+            rem_x = text_rect.left() + base_w + gap
+            rem_w = text_rect.right() - rem_x + 1
+            if rem_w > 8:
+                elided_hint = hint_fm.elidedText(hint, Qt.TextElideMode.ElideMiddle, rem_w)
+                painter.setFont(hint_font)
+                painter.setPen(QColor(pal.text_muted))
+                hint_rect = QRect(rem_x, text_rect.top(), rem_w, text_rect.height())
+                painter.drawText(
+                    hint_rect,
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    elided_hint,
+                )
+            painter.restore()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         """Show pointing-hand cursor when hovering over a tab."""
@@ -85,6 +155,9 @@ class EditorTabBar(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 4, 0)
         layout.setSpacing(2)
+
+        self._root_dir: Optional[Path] = None
+        self._base_titles: Dict[Path, str] = {}
 
         self.tab_bar = _ScrollableTabBar(parent=self)
         self.tab_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -227,12 +300,46 @@ class EditorTabBar(QWidget):
                     return i
         return -1
 
+    @staticmethod
+    def _norm_path(path: Path) -> Path:
+        try:
+            return path.resolve()
+        except OSError:
+            return path
+
+    def set_root_dir(self, root_dir: Optional[Path]) -> None:
+        """Set the vault root directory used to format relative tab disambiguation hints."""
+        self._root_dir = root_dir
+        self._refresh_tab_labels()
+
+    def _refresh_tab_labels(self) -> None:
+        """Recompute tab labels so duplicate titles show their shortest unique parent folder."""
+        entries: List[Tuple[Path, str]] = []
+        for i in range(self.tab_bar.count()):
+            p = self.tab_path(i)
+            if p is None:
+                entries.append((Path(), self.tab_bar.tabText(i)))
+            else:
+                base = self._base_titles.get(self._norm_path(p)) or p.stem or p.name
+                entries.append((p, base))
+
+        hints = compute_tab_disambiguations(entries, root_dir=self._root_dir)
+        parts_by_index: Dict[int, Tuple[str, str]] = {}
+        for i, ((_p, base), hint) in enumerate(zip(entries, hints)):
+            display = f"{base}  {hint}" if hint else base
+            if self.tab_bar.tabText(i) != display:
+                self.tab_bar.setTabText(i, display)
+            parts_by_index[i] = (base, hint)
+        self.tab_bar.set_tab_parts(parts_by_index)
+
     def open_tab(self, path: Path, title: str, *, activate: bool = True, emit_signal: bool = False) -> int:
         """Open a tab for `path` (or focus existing tab if already open)."""
+        norm = self._norm_path(path)
+        self._base_titles[norm] = title
         existing = self.index_of(path)
         if existing >= 0:
-            self.tab_bar.setTabText(existing, title)
             self.tab_bar.setTabToolTip(existing, str(path))
+            self._refresh_tab_labels()
             if activate:
                 prev_block = self.tab_bar.blockSignals(not emit_signal)
                 self.tab_bar.setCurrentIndex(existing)
@@ -247,6 +354,7 @@ class EditorTabBar(QWidget):
         if activate:
             self.tab_bar.setCurrentIndex(idx)
         self.tab_bar.blockSignals(prev_block)
+        self._refresh_tab_labels()
 
         if activate and emit_signal:
             self.tab_activated.emit(path)
@@ -258,6 +366,7 @@ class EditorTabBar(QWidget):
         idx = self.index_of(path)
         if idx < 0:
             return self.current_path()
+        self._base_titles.pop(self._norm_path(path), None)
         was_current = idx == self.tab_bar.currentIndex()
         prev_block = self.tab_bar.blockSignals(True)
         self.tab_bar.removeTab(idx)
@@ -266,6 +375,7 @@ class EditorTabBar(QWidget):
             next_idx = min(idx, new_count - 1)
             self.tab_bar.setCurrentIndex(next_idx)
         self.tab_bar.blockSignals(prev_block)
+        self._refresh_tab_labels()
         self.tabs_changed.emit()
         return self.current_path()
 
@@ -273,10 +383,12 @@ class EditorTabBar(QWidget):
         """Close every open tab without emitting intermediate tab_activated signals."""
         if self.tab_bar.count() == 0:
             return
+        self._base_titles.clear()
         prev_block = self.tab_bar.blockSignals(True)
         while self.tab_bar.count() > 0:
             self.tab_bar.removeTab(0)
         self.tab_bar.blockSignals(prev_block)
+        self._refresh_tab_labels()
         self.tabs_changed.emit()
 
     def cycle_tab(self, step: int = 1) -> Optional[Path]:
@@ -294,10 +406,13 @@ class EditorTabBar(QWidget):
         idx = self.index_of(old_path)
         if idx < 0:
             return
+        old_base = self._base_titles.pop(self._norm_path(old_path), None)
+        self._base_titles[self._norm_path(new_path)] = (
+            new_title if new_title is not None else (old_base or new_path.stem or new_path.name)
+        )
         self.tab_bar.setTabData(idx, new_path)
         self.tab_bar.setTabToolTip(idx, str(new_path))
-        if new_title is not None:
-            self.tab_bar.setTabText(idx, new_title)
+        self._refresh_tab_labels()
         self.tabs_changed.emit()
 
     def update_folder_prefix(self, old_folder: Path, new_folder: Path) -> None:
@@ -316,10 +431,14 @@ class EditorTabBar(QWidget):
             except (OSError, ValueError):
                 continue
             remapped = new_folder / rel
+            old_base = self._base_titles.pop(self._norm_path(p), None)
+            if old_base is not None:
+                self._base_titles[self._norm_path(remapped)] = old_base
             self.tab_bar.setTabData(i, remapped)
             self.tab_bar.setTabToolTip(i, str(remapped))
             changed = True
         if changed:
+            self._refresh_tab_labels()
             self.tabs_changed.emit()
 
     def remove_missing_or_folder_tabs(self, deleted_folder: Optional[Path] = None) -> bool:
@@ -346,10 +465,12 @@ class EditorTabBar(QWidget):
             elif not p.exists():
                 should_remove = True
             if should_remove:
+                self._base_titles.pop(self._norm_path(p), None)
                 self.tab_bar.removeTab(i)
                 removed_any = True
         self.tab_bar.blockSignals(prev_block)
         if removed_any:
+            self._refresh_tab_labels()
             self.tabs_changed.emit()
         return self.current_path() != old_active
 
@@ -364,6 +485,7 @@ class EditorTabBar(QWidget):
             self.tab_activated.emit(p)
 
     def _on_tab_moved(self, _from_idx: int, _to_idx: int) -> None:
+        self._refresh_tab_labels()
         self.tabs_changed.emit()
 
     def _show_tab_context_menu(self, index: int, global_pos: QPoint) -> None:

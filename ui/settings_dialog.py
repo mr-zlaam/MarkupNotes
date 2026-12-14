@@ -655,6 +655,17 @@ class ModernSettingsDialog(QDialog):
         layout.addWidget(r3)
         self.setting_rows.append(r3)
 
+        # 5. Breadcrumbs
+        breadcrumbs_toggle = ToggleSwitch(checked=getattr(cfg.editor, "show_breadcrumbs", True))
+        breadcrumbs_toggle.toggled.connect(self._on_breadcrumbs_toggled)
+        r_bc = SettingRow(
+            "Show Breadcrumbs",
+            "Display the folder and file path bar at the top of the active note",
+            breadcrumbs_toggle,
+        )
+        layout.addWidget(r_bc)
+        self.setting_rows.append(r_bc)
+
         # 5. Tab Width
         tab_combo = ModernComboBox()
         tab_combo.addItems(["2 Spaces", "4 Spaces"])
@@ -834,6 +845,10 @@ class ModernSettingsDialog(QDialog):
 
     def _on_word_wrap_toggled(self, checked: bool) -> None:
         self.config_manager.update_editor(word_wrap=checked)
+        self.settings_updated.emit()
+
+    def _on_breadcrumbs_toggled(self, checked: bool) -> None:
+        self.config_manager.update_editor(show_breadcrumbs=checked)
         self.settings_updated.emit()
 
     def _on_tab_size_changed(self, size: int) -> None:
