@@ -842,6 +842,7 @@ class NoteListPanel(QWidget):
                 self.list_widget.setCurrentItem(item)
                 self.list_widget.blockSignals(prev_block)
                 return True
+        self.clear_selection()
         return False
 
     def clear_selection(self) -> None:

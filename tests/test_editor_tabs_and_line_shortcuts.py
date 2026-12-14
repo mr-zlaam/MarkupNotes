@@ -198,6 +198,40 @@ class TestEditorTabsAndLineShortcuts(unittest.TestCase):
 
         editor.deleteLater()
 
+    def test_clicking_note_card_after_cross_folder_tab_switch_syncs_tab(self) -> None:
+        """Switching to a tab from another folder clears stale list highlight and clicking card re-activates its tab."""
+        folder_a = self.vault / "FolderA"
+        folder_b = self.vault / "FolderB"
+        folder_a.mkdir()
+        folder_b.mkdir()
+        note_a = folder_a / "NoteA.md"
+        note_b = folder_b / "NoteB.md"
+        note_a.write_text("# A", encoding="utf-8")
+        note_b.write_text("# B", encoding="utf-8")
+
+        win = self._make_window()
+        try:
+            win._on_folder_selected(folder_b)
+            win.note_list.select_note_by_path(str(note_b), emit_signal=True)
+            win.editor.tab_bar.open_tab(note_a, "NoteA", activate=False, emit_signal=False)
+            QApplication.processEvents()
+
+            # Switch tab to NoteA (in FolderA) while FolderB is still shown in note_list
+            win.editor.tab_bar.open_tab(note_a, "NoteA", activate=True, emit_signal=True)
+            QApplication.processEvents()
+            self.assertEqual(win.editor.tab_bar.current_path(), note_a)
+            self.assertIsNone(win.note_list.list_widget.currentItem())
+
+            # Click NoteB in note_list -> switches active tab back to NoteB
+            item_b = win.note_list.list_widget.item(0)
+            self.assertIsNotNone(item_b)
+            win.note_list._on_item_clicked(item_b)
+            QApplication.processEvents()
+            self.assertEqual(win.editor.tab_bar.current_path(), note_b)
+        finally:
+            win.close()
+            win.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

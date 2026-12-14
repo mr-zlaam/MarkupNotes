@@ -145,7 +145,7 @@ class MainWindow(QMainWindow):
         # 2. Middle: Note Cards List
         self.note_list = NoteListPanel(parent=self.splitter)
         self.note_list.note_selected.connect(self._on_note_selected)
-        self.note_list.note_clicked.connect(self._reveal_active_note_parents)
+        self.note_list.note_clicked.connect(self._on_note_selected)
         self.note_list.create_note_requested.connect(self._on_create_note)
         self.note_list.search_query_changed.connect(self._on_search_filter)
         self.note_list.toggle_folders_requested.connect(self._toggle_sidebar)
