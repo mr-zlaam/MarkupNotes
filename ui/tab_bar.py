@@ -56,8 +56,10 @@ class _ScrollableTabBar(QTabBar):
         self._tab_parts: Dict[int, Tuple[str, str]] = {}
 
     def set_tab_parts(self, parts_by_index: Dict[int, Tuple[str, str]]) -> None:
-        """Store (base_title, disambiguation_hint) per tab index for custom label painting."""
+        """Store (base_title, disambiguation_hint) per tab index and force QTabBar to re-measure tab widths."""
         self._tab_parts = parts_by_index
+        # Trigger QTabBarPrivate::refresh() so newly added tabs re-query tabSizeHint()
+        self.setIconSize(self.iconSize())
         self.updateGeometry()
         self.update()
 

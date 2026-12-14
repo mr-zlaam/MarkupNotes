@@ -152,6 +152,32 @@ class TestTabBarAndBreadcrumbsUI(unittest.TestCase):
             self.assertEqual(bar.tab_disambiguation_hint(1), "ADVENTUREMODE")
             bar.deleteLater()
 
+    def test_newly_opened_fourth_duplicate_tab_gets_full_width_immediately(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folders = ["ADVENTUREMODE", "FULLGAME", "CLASSICMODE", "OCDMODE"]
+            paths = []
+            for f in folders:
+                (root / f).mkdir()
+                p = root / f / "Bugs.md"
+                p.write_text("# Bugs", encoding="utf-8")
+                paths.append(p)
+
+            bar = EditorTabBar()
+            bar.set_root_dir(root)
+            bar.resize(900, 34)
+            bar.show()
+            for p in paths:
+                bar.open_tab(p, "Bugs", activate=True)
+            QApplication.processEvents()
+
+            for i in range(4):
+                self.assertGreaterEqual(
+                    bar.tab_bar.tabRect(i).width(),
+                    bar.tab_bar.tabSizeHint(i).width(),
+                )
+            bar.deleteLater()
+
     def test_breadcrumb_bar_visibility_and_folder_click(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
