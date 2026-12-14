@@ -46,9 +46,9 @@ class TestOverscrollAndSidebarEmptyClick(unittest.TestCase):
 
         vp_h = editor.viewport().height()
         bottom_margin = editor.document().rootFrame().frameFormat().bottomMargin()
-        self.assertAlmostEqual(bottom_margin, vp_h // 2, delta=2.0)
+        self.assertAlmostEqual(bottom_margin, int(vp_h * 0.7), delta=2.0)
 
-        # Scroll all the way to the bottom and verify the last line sits near/above vertical center
+        # Scroll all the way to the bottom and verify the last line sits in the upper ~30%
         vbar = editor.verticalScrollBar()
         self.assertGreater(vbar.maximum(), 0)
         vbar.setValue(vbar.maximum())
@@ -57,7 +57,7 @@ class TestOverscrollAndSidebarEmptyClick(unittest.TestCase):
         end_cursor = editor.textCursor()
         end_cursor.movePosition(QTextCursor.MoveOperation.End)
         last_line_rect = editor.cursorRect(end_cursor)
-        self.assertLessEqual(last_line_rect.top(), int(vp_h * 0.58))
+        self.assertLessEqual(last_line_rect.top(), int(vp_h * 0.38))
         self.assertEqual(editor.toPlainText(), content)
 
         editor.deleteLater()

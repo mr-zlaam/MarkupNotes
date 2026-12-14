@@ -777,12 +777,13 @@ class MarkdownEditor(QTextEdit):
         if self.textCursor().hasSelection():
             self._show_format_toolbar()
 
-    def _apply_text_color(self, color: str) -> None:
-        """Apply, change, or remove inline text color across single or multi-line selections."""
+    def _apply_inline_color_markup(self, color: str, tag_name: str, formatter) -> None:
+        """Apply, change, or remove inline color/highlight markup while preserving scroll position."""
         cursor = self.textCursor()
         if not cursor.hasSelection():
             return
 
+        saved_scroll = self.verticalScrollBar().value()
         orig_start = cursor.selectionStart()
         orig_end = cursor.selectionEnd()
 
@@ -791,8 +792,12 @@ class MarkdownEditor(QTextEdit):
         if trimmed is None:
             return
         start, end = trimmed
+        while end > start and doc_text[end - 1] == "\n":
+            end -= 1
+        if end <= start:
+            return
 
-        new_start, new_end = expand_selection_to_color_tags(doc_text, start, end, "span")
+        new_start, new_end = expand_selection_to_color_tags(doc_text, start, end, tag_name)
         if (new_start, new_end) != (orig_start, orig_end):
             cursor.setPosition(new_start)
             cursor.setPosition(new_end, QTextCursor.MoveMode.KeepAnchor)
@@ -803,57 +808,30 @@ class MarkdownEditor(QTextEdit):
         if not text:
             return
 
-        formatted = apply_text_color_to_markdown(text, color)
+        formatted = formatter(text, color)
 
         cursor.beginEditBlock()
         cursor.insertText(formatted)
+        cursor.endEditBlock()
+
         new_cursor = self.textCursor()
         new_cursor.setPosition(start)
         new_cursor.setPosition(start + len(formatted), QTextCursor.MoveMode.KeepAnchor)
         self.setTextCursor(new_cursor)
-        cursor.endEditBlock()
+
+        self.verticalScrollBar().setValue(saved_scroll)
+        QTimer.singleShot(0, lambda s=saved_scroll: self.verticalScrollBar().setValue(s))
         self.viewport().update()
         if self.textCursor().hasSelection():
             self._show_format_toolbar()
+
+    def _apply_text_color(self, color: str) -> None:
+        """Apply, change, or remove inline text color across single or multi-line selections."""
+        self._apply_inline_color_markup(color, "span", apply_text_color_to_markdown)
 
     def _apply_highlight_color(self, color: str) -> None:
         """Apply, change, or remove inline background highlight across single or multi-line selections."""
-        cursor = self.textCursor()
-        if not cursor.hasSelection():
-            return
-
-        orig_start = cursor.selectionStart()
-        orig_end = cursor.selectionEnd()
-
-        doc_text = self.document().toPlainText()
-        trimmed = trim_selection_past_structural_prefixes(doc_text, orig_start, orig_end)
-        if trimmed is None:
-            return
-        start, end = trimmed
-
-        new_start, new_end = expand_selection_to_color_tags(doc_text, start, end, "mark")
-        if (new_start, new_end) != (orig_start, orig_end):
-            cursor.setPosition(new_start)
-            cursor.setPosition(new_end, QTextCursor.MoveMode.KeepAnchor)
-            self.setTextCursor(cursor)
-            start = new_start
-
-        text = self.textCursor().selectedText()
-        if not text:
-            return
-
-        formatted = apply_highlight_color_to_markdown(text, color)
-
-        cursor.beginEditBlock()
-        cursor.insertText(formatted)
-        new_cursor = self.textCursor()
-        new_cursor.setPosition(start)
-        new_cursor.setPosition(start + len(formatted), QTextCursor.MoveMode.KeepAnchor)
-        self.setTextCursor(new_cursor)
-        cursor.endEditBlock()
-        self.viewport().update()
-        if self.textCursor().hasSelection():
-            self._show_format_toolbar()
+        self._apply_inline_color_markup(color, "mark", apply_highlight_color_to_markdown)
 
     def _apply_block_heading(self, level: int) -> None:
         """Apply or toggle markdown heading level (1 to 6) on current block or selection."""
@@ -1563,7 +1541,7 @@ class MarkdownEditor(QTextEdit):
             doc.setUndoRedoEnabled(False)
         if doc.characterCount() <= 1:
             vp_h = self.viewport().height()
-            target_margin = float(max(0, vp_h // 2))
+            target_margin = float(max(0, int(vp_h * 0.7)))
             root_frame = doc.rootFrame()
             frame_fmt = root_frame.frameFormat()
             if abs(frame_fmt.bottomMargin() - target_margin) >= 1.0:
@@ -3702,9 +3680,9 @@ class MarkdownEditor(QTextEdit):
         super().mouseReleaseEvent(event)
 
     def _update_bottom_overscroll_margin(self) -> None:
-        """Keep half-viewport bottom padding so the last line can be scrolled to the center."""
+        """Keep 70%-viewport bottom padding so the last line can be scrolled comfortably upward."""
         vp_h = self.viewport().height()
-        target_margin = float(max(0, vp_h // 2))
+        target_margin = float(max(0, int(vp_h * 0.7)))
         root_frame = self.document().rootFrame()
         frame_fmt = root_frame.frameFormat()
         if abs(frame_fmt.bottomMargin() - target_margin) < 1.0:

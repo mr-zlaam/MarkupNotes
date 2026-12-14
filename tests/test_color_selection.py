@@ -545,6 +545,31 @@ class TestColorSelectionAndHighlighter(unittest.TestCase):
         self.assertEqual(matched_hl[0].foreground().color().name().lower(), "#787880")
         self.assertLess(matched_hl[0].background().color().alpha(), 100)
 
+    def test_highlight_last_line_with_trailing_newline_preserves_scroll(self) -> None:
+        """Highlighting a line when selection includes trailing newline must not jump scroll to top."""
+        text = "\n".join(f"Line {i} sample text" for i in range(998)) + "\nTarget line:\n\n"
+        self.editor.resize(800, 600)
+        self.editor.show()
+        self.editor.setPlainText(text)
+        QApplication.processEvents()
+
+        cur = self.editor.textCursor()
+        cur.setPosition(len(text) - 14)
+        cur.setPosition(len(text) - 1, QTextCursor.MoveMode.KeepAnchor)
+        self.editor.setTextCursor(cur)
+        self.editor.ensureCursorVisible()
+        QApplication.processEvents()
+
+        before_scroll = self.editor.verticalScrollBar().value()
+        self.assertGreater(before_scroll, 1000)
+
+        self.editor._apply_highlight_color("#ffd60a")
+        QApplication.processEvents()
+
+        after_scroll = self.editor.verticalScrollBar().value()
+        self.assertEqual(after_scroll, before_scroll)
+        self.assertIn('<mark style="background-color: #ffd60a;">Target line:</mark>', self.editor.toPlainText())
+
 
 if __name__ == "__main__":
     unittest.main()
