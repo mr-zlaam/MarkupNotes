@@ -562,6 +562,12 @@ class EditorTabBar(QWidget):
         close_all_act.triggered.connect(self.close_all_requested.emit)
         menu.exec(global_pos)
 
+    def close_other_tabs(self, keep_path: Optional[Path] = None) -> None:
+        """Close every open tab except `keep_path` (defaults to the active tab)."""
+        target = keep_path or self.current_path()
+        if target is not None:
+            self._close_others(target)
+
     def _close_others(self, keep_path: Path) -> None:
         for p in list(self.all_paths()):
             if p != keep_path:

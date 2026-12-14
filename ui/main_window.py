@@ -462,6 +462,9 @@ class MainWindow(QMainWindow):
                 if key == Qt.Key.Key_W and not has_alt and not has_shift:
                     self._on_close_all_tabs()
                     return True
+                if key == Qt.Key.Key_O and not has_alt and not has_shift:
+                    self._on_close_other_tabs()
+                    return True
 
             # 2. Start Ctrl+K chord (preserve Ctrl+K Insert Link when editor has a text selection)
             if has_ctrl and not has_shift and not has_alt and key == Qt.Key.Key_K:
@@ -526,6 +529,13 @@ class MainWindow(QMainWindow):
         cur_path = self.editor.tab_bar.current_path()
         if cur_path is not None:
             self._on_tab_close_requested(cur_path)
+
+    def _on_close_other_tabs(self) -> None:
+        """Close all open tabs except the currently active tab (Ctrl+K, Ctrl+O)."""
+        if self.editor.tab_bar.count() <= 1:
+            return
+        self.editor.tab_bar.close_other_tabs()
+        self._schedule_session_save()
 
     def _on_close_all_tabs(self) -> None:
         """Close every open tab in one action (Ctrl+K, Ctrl+W)."""
@@ -1110,6 +1120,10 @@ class MainWindow(QMainWindow):
 
     def _on_open_file_dialog(self) -> None:
         """Open native XDG Desktop Portal file dialog to select and load a Markdown file."""
+        if self._pending_chord == "Ctrl+K":
+            self._clear_pending_chord()
+            self._on_close_other_tabs()
+            return
         from PyQt6.QtWidgets import QFileDialog
 
         start_dir = (

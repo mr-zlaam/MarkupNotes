@@ -232,6 +232,48 @@ class TestEditorTabsAndLineShortcuts(unittest.TestCase):
             win.close()
             win.deleteLater()
 
+    def test_ctrl_k_ctrl_o_closes_other_tabs_and_placeholder_stays_below_title(self) -> None:
+        """Ctrl+K, Ctrl+O keeps only active tab; body placeholder never overlaps title_edit."""
+        from PyQt6.QtTest import QTest
+        from ui.shortcuts_dialog import SHORTCUT_GROUPS
+
+        all_entries = [item for _cat, items in SHORTCUT_GROUPS for item in items]
+        self.assertTrue(
+            any(keys == ["Ctrl", "K", "Ctrl", "O"] for _t, _d, keys in all_entries),
+            "Ctrl+K, Ctrl+O must be registered in SHORTCUT_GROUPS",
+        )
+
+        n1 = self.vault / "One.md"
+        n2 = self.vault / "Two.md"
+        n3 = self.vault / "Three.md"
+        n1.write_text("# 1", encoding="utf-8")
+        n2.write_text("# 2", encoding="utf-8")
+        n3.write_text("# 3", encoding="utf-8")
+
+        win = self._make_window()
+        try:
+            # Body placeholder must not use Qt's built-in top-of-viewport placeholder
+            self.assertEqual(win.editor.editor.placeholderText(), "")
+            self.assertEqual(win.editor.editor._body_placeholder, "Type text or / for commands")
+            first_rect = win.editor.editor.cursorRect(win.editor.editor.textCursor())
+            self.assertGreater(first_rect.top(), win.editor.title_edit.geometry().bottom())
+
+            win.editor.tab_bar.open_tab(n1, "One", activate=False, emit_signal=False)
+            win.editor.tab_bar.open_tab(n2, "Two", activate=True, emit_signal=True)
+            win.editor.tab_bar.open_tab(n3, "Three", activate=False, emit_signal=False)
+            QApplication.processEvents()
+            self.assertEqual(win.editor.tab_bar.count(), 3)
+
+            QTest.keyClick(win, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClick(win, Qt.Key.Key_O, Qt.KeyboardModifier.ControlModifier)
+            QApplication.processEvents()
+
+            self.assertEqual(win.editor.tab_bar.count(), 1)
+            self.assertEqual(win.editor.tab_bar.current_path(), n2)
+        finally:
+            win.close()
+            win.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

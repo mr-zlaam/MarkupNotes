@@ -258,7 +258,7 @@ class MarkdownEditor(QTextEdit):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
         self.setObjectName("MarkdownEditor")
-        self.setPlaceholderText("Type text or / for commands")
+        self._body_placeholder: str = "Type text or / for commands"
         self.setAcceptRichText(False)
         self._tab_size: int = 2
         self._horizontal_padding: int = 36
@@ -2347,6 +2347,26 @@ class MarkdownEditor(QTextEdit):
         active_bn = self.highlighter.active_block_number
         vp_height = self.viewport().height()
         vp_width = self.viewport().width()
+
+        if self.document().characterCount() <= 1 and self._body_placeholder:
+            first_cur = QTextCursor(self.document().firstBlock())
+            c_rect = self.cursorRect(first_cur)
+            pal = get_active_palette()
+            painter.save()
+            painter.setFont(self.font())
+            painter.setPen(QColor(pal.text_muted))
+            ph_rect = QRect(
+                c_rect.left(),
+                c_rect.top(),
+                max(100, vp_width - c_rect.left() - 16),
+                max(c_rect.height(), self.fontMetrics().height()),
+            )
+            painter.drawText(
+                ph_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                self._body_placeholder,
+            )
+            painter.restore()
 
         cur = self.textCursor()
         has_sel = cur.hasSelection()
