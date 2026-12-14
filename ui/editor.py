@@ -9,7 +9,21 @@ import re
 import time
 from typing import Dict, List, Optional, Set, Tuple
 
-from PyQt6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QThreadPool, QTimer, QUrl, Qt, pyqtSignal
+from PyQt6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QMimeData,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    QVariantAnimation,
+    Qt,
+    pyqtSignal,
+)
 from PyQt6.QtGui import (
     QAction,
     QBrush,
@@ -64,8 +78,10 @@ from ui.highlighter import HR_RE, HTML_KBD_RE, LIST_RE, QUOTE_RE, MarkdownHighli
 from ui.image_lightbox import ImageLightboxOverlay
 from ui.selection_toolbar import SelectionFormatToolbar
 from ui.slash_menu import SlashCommand, SlashCommandPalette
+from ui.sticky_scroll import ScrollToTopButton, StickyScrollOverlay
 from ui.tab_bar import EditorTabBar
 from ui.theme import get_active_palette
+from utils.sticky_scroll import ATX_HEADING_RE, HeadingEntry, compute_sticky_headings
 from utils.date_card import render_date_card
 from utils.exporter import export_note_to_html, export_note_to_pdf
 from utils.image_engine import (
@@ -385,6 +401,17 @@ class MarkdownEditor(QTextEdit):
         # Transient auto-hiding scrollbars (vertical & horizontal)
         self._transient_scrollbar = TransientScrollBarController(self.verticalScrollBar(), parent=self)
         self._transient_h_scrollbar = TransientScrollBarController(self.horizontalScrollBar(), parent=self)
+
+        # Scrolling title widget, VS Code-style sticky heading overlay, and scroll-to-top button
+        self._title_widget: Optional[QWidget] = None
+        self._cached_headings: List[HeadingEntry] = []
+        self._headings_dirty: bool = True
+        self._scroll_anim: Optional[QVariantAnimation] = None
+        self.sticky_scroll = StickyScrollOverlay(parent=self.viewport())
+        self.sticky_scroll.heading_clicked.connect(self._jump_to_sticky_heading)
+        self.scroll_to_top_btn = ScrollToTopButton(parent=self.viewport())
+        self.scroll_to_top_btn.clicked.connect(self.scroll_to_top)
+        self.verticalScrollBar().valueChanged.connect(self._on_vertical_scroll_changed)
 
     def _on_youtube_thumbnail_ready(self, video_id: str) -> None:
         """Trigger viewport repaint when background YouTube thumbnail/metadata finishes loading."""
@@ -1542,10 +1569,15 @@ class MarkdownEditor(QTextEdit):
         if doc.characterCount() <= 1:
             vp_h = self.viewport().height()
             target_margin = float(max(0, int(vp_h * 0.7)))
+            top_margin = self._desired_title_top_margin()
             root_frame = doc.rootFrame()
             frame_fmt = root_frame.frameFormat()
-            if abs(frame_fmt.bottomMargin() - target_margin) >= 1.0:
+            if (
+                abs(frame_fmt.bottomMargin() - target_margin) >= 1.0
+                or abs(frame_fmt.topMargin() - top_margin) >= 1.0
+            ):
                 frame_fmt.setBottomMargin(target_margin)
+                frame_fmt.setTopMargin(top_margin)
                 root_frame.setFrameFormat(frame_fmt)
 
     def _connect_document_signals(self, doc: QTextDocument) -> None:
@@ -1617,8 +1649,11 @@ class MarkdownEditor(QTextEdit):
             self.highlighter.cursor_pos_in_block = cur.positionInBlock()
             self._fixed_height_blocks = self._collect_card_region_blocks()
             self._last_viewport_width = self.viewport().width()
+            self._headings_dirty = True
+            self._update_bottom_overscroll_margin()
             self.verticalScrollBar().setValue(max(0, scroll_y))
             self.reset_horizontal_scroll()
+            self._sync_viewport_overlays()
             QTimer.singleShot(0, self.reset_horizontal_scroll)
             self.viewport().update()
         finally:
@@ -1639,6 +1674,7 @@ class MarkdownEditor(QTextEdit):
         self._resetting_text = True
         try:
             super().setPlainText(text)
+            self._headings_dirty = True
             self._update_bottom_overscroll_margin()
             cur = self.textCursor()
             self._last_block_count = self.document().blockCount()
@@ -1657,6 +1693,7 @@ class MarkdownEditor(QTextEdit):
                         self.highlighter.rehighlightBlock(b)
             self.undo_manager.reset(self.toPlainText(), cur.anchor(), cur.position())
             self.reset_horizontal_scroll()
+            self._sync_viewport_overlays()
         finally:
             self._resetting_text = False
 
@@ -2136,6 +2173,7 @@ class MarkdownEditor(QTextEdit):
         if not had_text_mutation:
             return
 
+        self._headings_dirty = True
         doc = self.document()
         cursor = self.textCursor()
         cur_block = cursor.block()
@@ -3679,19 +3717,122 @@ class MarkdownEditor(QTextEdit):
         self._scrollbar_drag = None
         super().mouseReleaseEvent(event)
 
+    def set_title_widget(self, widget: QWidget) -> None:
+        """Attach the note title widget to scroll with the top of the document."""
+        self._title_widget = widget
+        if widget.parent() is not self.viewport():
+            widget.setParent(self.viewport())
+        self._update_bottom_overscroll_margin()
+        self._sync_viewport_overlays()
+
+    def _desired_title_top_margin(self) -> float:
+        title_widget = getattr(self, "_title_widget", None)
+        if title_widget is None:
+            return 0.0
+        return float(max(0, title_widget.sizeHint().height() + 4))
+
+    def _rebuild_heading_index(self) -> None:
+        doc = self.document()
+        layout = doc.documentLayout()
+        code_ranges = [(cr.start_block, cr.end_block) for cr in self.highlighter.code_regions]
+        headings: List[HeadingEntry] = []
+        block = doc.firstBlock()
+        while block.isValid():
+            bn = block.blockNumber()
+            in_code = any(s <= bn <= e for s, e in code_ranges)
+            if not in_code:
+                m = ATX_HEADING_RE.match(block.text())
+                if m:
+                    level = len(m.group(1))
+                    title_text = m.group(2).strip()
+                    if title_text:
+                        y_top = float(layout.blockBoundingRect(block).top())
+                        headings.append(HeadingEntry(bn, level, title_text, y_top))
+            block = block.next()
+        self._cached_headings = headings
+        self._headings_dirty = False
+
+    def _on_vertical_scroll_changed(self, _value: int) -> None:
+        self._sync_viewport_overlays()
+
+    def _sync_viewport_overlays(self) -> None:
+        """Position the scrolling title, sticky heading bar, and floating scroll-to-top button."""
+        vp = self.viewport()
+        vp_w = vp.width()
+        vp_h = vp.height()
+        scroll_y = self.verticalScrollBar().value()
+
+        if self._title_widget is not None:
+            title_h = max(36, self._title_widget.sizeHint().height())
+            self._title_widget.setGeometry(0, -scroll_y, vp_w, title_h)
+            self._title_widget.setVisible(scroll_y < title_h + 4)
+
+        if self._headings_dirty:
+            self._rebuild_heading_index()
+        active_headings = compute_sticky_headings(
+            self._cached_headings,
+            float(scroll_y),
+            float(StickyScrollOverlay.ROW_HEIGHT),
+            max_levels=4,
+        )
+        self.sticky_scroll.set_headings(active_headings)
+        if self.sticky_scroll.isVisible():
+            self.sticky_scroll.setGeometry(0, 0, vp_w, self.sticky_scroll.height())
+            self.sticky_scroll.raise_()
+
+        show_top_btn = scroll_y > 120 and self.verticalScrollBar().maximum() > 0
+        self.scroll_to_top_btn.setVisible(show_top_btn)
+        if show_top_btn:
+            bx = max(12, vp_w - self.scroll_to_top_btn.width() - 18)
+            by = max(12, vp_h - self.scroll_to_top_btn.height() - 18)
+            self.scroll_to_top_btn.move(bx, by)
+            self.scroll_to_top_btn.raise_()
+
+    def _jump_to_sticky_heading(self, block_number: int, y_top: float) -> None:
+        """Scroll smoothly/directly to the clicked sticky heading block."""
+        block = self.document().findBlockByNumber(block_number)
+        if block.isValid():
+            cur = self.textCursor()
+            cur.setPosition(block.position())
+            self.setTextCursor(cur)
+        self.verticalScrollBar().setValue(max(0, int(y_top) - 4))
+        self.setFocus()
+
+    def scroll_to_top(self) -> None:
+        """Smoothly animate the editor scrollbar back to the top of the note."""
+        vbar = self.verticalScrollBar()
+        start_val = vbar.value()
+        if start_val <= 0:
+            return
+        if self._scroll_anim is not None:
+            self._scroll_anim.stop()
+        anim = QVariantAnimation(self)
+        anim.setDuration(180)
+        anim.setStartValue(start_val)
+        anim.setEndValue(0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.valueChanged.connect(lambda val: vbar.setValue(int(val)))
+        anim.start()
+        self._scroll_anim = anim
+
     def _update_bottom_overscroll_margin(self) -> None:
-        """Keep 70%-viewport bottom padding so the last line can be scrolled comfortably upward."""
+        """Keep 70%-viewport bottom padding and title top margin in sync."""
         vp_h = self.viewport().height()
         target_margin = float(max(0, int(vp_h * 0.7)))
+        top_margin = self._desired_title_top_margin()
         root_frame = self.document().rootFrame()
         frame_fmt = root_frame.frameFormat()
-        if abs(frame_fmt.bottomMargin() - target_margin) < 1.0:
+        if (
+            abs(frame_fmt.bottomMargin() - target_margin) < 1.0
+            and abs(frame_fmt.topMargin() - top_margin) < 1.0
+        ):
             return
         prev_reset = self._resetting_text
         prev_blocked = self.blockSignals(True)
         self._resetting_text = True
         try:
             frame_fmt.setBottomMargin(target_margin)
+            frame_fmt.setTopMargin(top_margin)
             root_frame.setFrameFormat(frame_fmt)
         finally:
             self._resetting_text = prev_reset
@@ -3700,7 +3841,9 @@ class MarkdownEditor(QTextEdit):
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Update bottom overscroll margin and recalibrate card heights when editor width changes."""
         super().resizeEvent(event)
+        self._headings_dirty = True
         self._update_bottom_overscroll_margin()
+        self._sync_viewport_overlays()
         vp_w = self.viewport().width()
         if vp_w != self._last_viewport_width:
             self._last_viewport_width = vp_w
@@ -4708,14 +4851,6 @@ class EditorPanel(QWidget):
         layout.setSpacing(6)
         outer_layout.addWidget(body_container, stretch=1)
 
-        # Frameless note title input (Notion/Craft aesthetic) — always enabled so users can title new notes on empty canvas
-        self.title_edit = NoteTitleEdit(parent=self)
-        self.title_edit.enter_pressed.connect(self._on_title_enter_or_down)
-        self.title_edit.down_pressed.connect(self._on_title_enter_or_down)
-        self.title_edit.textEdited.connect(self._on_title_edited)
-        self.title_edit.editingFinished.connect(self._flush_title_change)
-        layout.addWidget(self.title_edit)
-
         # Editor canvas
         self.editor = MarkdownEditor(parent=self)
         self.editor.textChanged.connect(self._on_text_changed)
@@ -4729,6 +4864,14 @@ class EditorPanel(QWidget):
         self.editor.pin_active_note_requested.connect(self.pin_active_note_requested.emit)
         self.editor.image_pasted.connect(self._on_editor_image_pasted_internal)
         self.editor.external_files_dropped.connect(self.external_files_dropped.emit)
+
+        # Frameless note title input docked at the top of the editor viewport so it scrolls away naturally
+        self.title_edit = NoteTitleEdit(parent=self.editor.viewport())
+        self.title_edit.enter_pressed.connect(self._on_title_enter_or_down)
+        self.title_edit.down_pressed.connect(self._on_title_enter_or_down)
+        self.title_edit.textEdited.connect(self._on_title_edited)
+        self.title_edit.editingFinished.connect(self._flush_title_change)
+        self.editor.set_title_widget(self.title_edit)
 
         # In-note Find & Replace Bar
         self.find_replace_bar = FindReplaceBar(parent=self)
@@ -4976,6 +5119,7 @@ class EditorPanel(QWidget):
 
     def _on_up_at_top(self) -> None:
         """Jump focus back into title edit when pressing Up arrow at position (0, 0)."""
+        self.editor.verticalScrollBar().setValue(0)
         self.title_edit.setFocus()
         self.title_edit.setCursorPosition(len(self.title_edit.text()))
 
@@ -5671,6 +5815,10 @@ class EditorPanel(QWidget):
             """)
             self.editor._horizontal_padding = scaled_h_pad
             self.editor._refresh_editor_style()
+            self.editor.sticky_scroll.set_horizontal_padding(scaled_h_pad)
+            self.editor.sticky_scroll.set_enabled_by_setting(getattr(config.editor, "sticky_scroll", True))
+            self.editor._update_bottom_overscroll_margin()
+            self.editor._sync_viewport_overlays()
             if hasattr(self, "breadcrumb_bar"):
                 self.breadcrumb_bar.set_enabled_by_setting(getattr(config.editor, "show_breadcrumbs", True))
 
@@ -5710,4 +5858,6 @@ class EditorPanel(QWidget):
             self.editor.slash_palette.refresh_theme()
         if hasattr(self, "find_replace_bar") and hasattr(self.find_replace_bar, "refresh_theme"):
             self.find_replace_bar.refresh_theme()
+        self.editor.sticky_scroll.refresh_theme()
+        self.editor.scroll_to_top_btn.update()
         self.editor.viewport().update()

@@ -56,6 +56,7 @@ class EditorConfig:
     auto_save_delay_ms: int = 400
     horizontal_padding: int = 36
     show_breadcrumbs: bool = True
+    sticky_scroll: bool = True
 
 
 @dataclass
@@ -151,6 +152,7 @@ class AppSettings:
             auto_save_delay_ms=int(ed_data.get("auto_save_delay_ms", 400)),
             horizontal_padding=int(ed_data.get("horizontal_padding", 36)),
             show_breadcrumbs=bool(ed_data.get("show_breadcrumbs", True)),
+            sticky_scroll=bool(ed_data.get("sticky_scroll", True)),
         )
 
         md_data = data.get("markdown", {})

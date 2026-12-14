@@ -666,6 +666,17 @@ class ModernSettingsDialog(QDialog):
         layout.addWidget(r_bc)
         self.setting_rows.append(r_bc)
 
+        # 6. Sticky Scroll
+        sticky_toggle = ToggleSwitch(checked=getattr(cfg.editor, "sticky_scroll", True))
+        sticky_toggle.toggled.connect(self._on_sticky_scroll_toggled)
+        r_sticky = SettingRow(
+            "Sticky Scroll",
+            "Pin active section headings at the top of the editor while scrolling",
+            sticky_toggle,
+        )
+        layout.addWidget(r_sticky)
+        self.setting_rows.append(r_sticky)
+
         # 5. Tab Width
         tab_combo = ModernComboBox()
         tab_combo.addItems(["2 Spaces", "4 Spaces"])
@@ -849,6 +860,10 @@ class ModernSettingsDialog(QDialog):
 
     def _on_breadcrumbs_toggled(self, checked: bool) -> None:
         self.config_manager.update_editor(show_breadcrumbs=checked)
+        self.settings_updated.emit()
+
+    def _on_sticky_scroll_toggled(self, checked: bool) -> None:
+        self.config_manager.update_editor(sticky_scroll=checked)
         self.settings_updated.emit()
 
     def _on_tab_size_changed(self, size: int) -> None:
