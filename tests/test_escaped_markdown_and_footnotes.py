@@ -1,0 +1,88 @@
+"""Tests for backslash-escaped Markdown delimiters and footnote formatting."""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtGui import QTextCharFormat
+from PyQt6.QtWidgets import QApplication
+
+from ui.editor import MarkdownEditor
+from ui.theme import get_active_palette
+
+
+class TestEscapedMarkdownAndFootnotes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication(sys.argv)
+
+    def test_escaped_markdown_stays_literal(self) -> None:
+        editor = MarkdownEditor()
+        editor.setPlainText(
+            "\\*This should display with literal asterisks\\*\n"
+            "\\**Not bold\\**\n"
+            "\\`This should not become inline code\\`\n"
+            "\\~~Not strike\\~~"
+        )
+        editor.highlighter.active_block_number = -1
+        editor.highlighter.rehighlight()
+
+        doc = editor.document()
+        # Line 0: escaped italic must not be italic
+        b0 = doc.findBlockByNumber(0)
+        self.assertFalse(any(r.format.fontItalic() for r in b0.layout().formats()))
+
+        # Line 1: escaped bold must not be DemiBold/Bold
+        b1 = doc.findBlockByNumber(1)
+        self.assertFalse(any(r.format.fontWeight() > 500 for r in b1.layout().formats()))
+
+        # Line 2: escaped inline code must not use fixed pitch or inline code background
+        b2 = doc.findBlockByNumber(2)
+        self.assertFalse(any(r.format.fontFixedPitch() for r in b2.layout().formats()))
+
+        # Line 3: escaped strike must not have strikeout
+        b3 = doc.findBlockByNumber(3)
+        self.assertFalse(any(r.format.fontStrikeOut() for r in b3.layout().formats()))
+
+        editor.deleteLater()
+
+    def test_footnotes_styled_for_references_and_definitions(self) -> None:
+        editor = MarkdownEditor()
+        editor.setPlainText(
+            "Here is a sentence with a footnote.[^1]\n"
+            "[^1]: This is the first footnote."
+        )
+        editor.highlighter.active_block_number = -1
+        editor.highlighter.rehighlight()
+
+        pal = get_active_palette()
+        doc = editor.document()
+
+        # Reference [^1] on inactive line -> superscript + md_link color
+        b0 = doc.findBlockByNumber(0)
+        ref_idx = b0.text().index("[^1]")
+        ref_fmts = [r.format for r in b0.layout().formats() if r.start <= ref_idx < r.start + r.length]
+        self.assertTrue(ref_fmts)
+        self.assertEqual(ref_fmts[0].verticalAlignment(), QTextCharFormat.VerticalAlignment.AlignSuperScript)
+        self.assertEqual(ref_fmts[0].foreground().color().name().lower(), pal.md_link.lower())
+
+        # Definition [^1]: -> md_link color on marker, text_secondary on body
+        b1 = doc.findBlockByNumber(1)
+        def_fmts = [r.format for r in b1.layout().formats() if r.start == 0]
+        self.assertTrue(def_fmts)
+        self.assertEqual(def_fmts[0].foreground().color().name().lower(), pal.md_link.lower())
+
+        body_idx = b1.text().index("This is")
+        body_fmts = [r.format for r in b1.layout().formats() if r.start <= body_idx < r.start + r.length]
+        self.assertTrue(body_fmts)
+        self.assertEqual(body_fmts[0].foreground().color().name().lower(), pal.text_secondary.lower())
+
+        editor.deleteLater()
+
+
+if __name__ == "__main__":
+    unittest.main()

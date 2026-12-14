@@ -57,10 +57,12 @@ LIST_RE = re.compile(r"^(\s*)([-*+]|\d+\.|\d+\))(\s+)(.*)$")
 HR_RE = re.compile(r"^(?:(?:\s*\*){3,}|\s*(?:-\s*){3,}|\s*(?:_\s*){3,})\s*$")
 FENCE_RE = re.compile(r"^\s*(?:>+\s*)*```.*$")
 
-BOLD_RE = re.compile(r"(\*\*|__)(.+?)\1")
-ITALIC_RE = re.compile(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)")
-INLINE_CODE_RE = re.compile(r"(`)([^`\n]+)\1")
-STRIKE_RE = re.compile(r"(~{1,2})([^~\n]+?)\1")
+BOLD_RE = re.compile(r"(?<!\\)(\*\*|__)(.+?)(?<!\\)\1")
+ITALIC_RE = re.compile(r"(?<!\\)(?<!\*)\*(?!\*)(.+?)(?<!\\)(?<!\*)\*(?!\*)")
+INLINE_CODE_RE = re.compile(r"(?<!\\)(`)([^`\n]+)(?<!\\)\1")
+STRIKE_RE = re.compile(r"(?<!\\)(~{1,2})([^~\n]+?)(?<!\\)\1")
+FOOTNOTE_DEF_RE = re.compile(r"^(\s{0,3})(\[\^[^\]\s]+\]:)(\s*)(.*)$")
+FOOTNOTE_REF_RE = re.compile(r"(?<!\\)(\[\^([^\]\s]+)\])(?!:)")
 LINK_RE = re.compile(
     r"(\[)([^\]]+)(\]\([^\s)]+\))|(<)((?:https?|ftp)://[^\s>]+)(>)|((?:https?|ftp)://[^\s<>\)\]`]+)"
 )
@@ -927,6 +929,40 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 syn_fmt = self.marker_format if is_active else self.hidden_format
                 self._format(text, g1_s, g1_e - g1_s, syn_fmt)
                 self._format(text, g3_s, g3_e - g3_s, syn_fmt)
+
+        # Footnotes: [^1]: definition and inline [^1] references
+        if "[^" in text:
+            pal = get_active_palette()
+            def_m = FOOTNOTE_DEF_RE.match(text)
+            if def_m:
+                marker_s, marker_e = def_m.span(2)
+                body_s, body_e = def_m.span(4)
+                def_marker_fmt = QTextCharFormat()
+                if base_point_size:
+                    def_marker_fmt.setFontPointSize(base_point_size)
+                def_marker_fmt.setForeground(dim_color if is_checked else QColor(pal.md_link))
+                def_marker_fmt.setFontWeight(QFont.Weight.DemiBold)
+                self._format(text, marker_s, marker_e - marker_s, def_marker_fmt)
+                if body_e > body_s and not is_checked:
+                    body_fmt = QTextCharFormat()
+                    if base_point_size:
+                        body_fmt.setFontPointSize(base_point_size)
+                    body_fmt.setForeground(QColor(pal.text_secondary))
+                    self._format(text, body_s, body_e - body_s, body_fmt)
+            else:
+                fn_code_spans = [cm.span() for cm in INLINE_CODE_RE.finditer(text)] if "`" in text else []
+                for m in FOOTNOTE_REF_RE.finditer(text):
+                    f_start, f_end = m.span(1)
+                    if any(cs <= f_start and f_end <= ce for cs, ce in fn_code_spans):
+                        continue
+                    fn_fmt = QTextCharFormat()
+                    fn_fmt.setForeground(dim_color if is_checked else QColor(pal.md_link))
+                    fn_fmt.setFontWeight(QFont.Weight.DemiBold)
+                    if not is_active:
+                        fn_fmt.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignSuperScript)
+                    elif base_point_size:
+                        fn_fmt.setFontPointSize(base_point_size)
+                    self._format(text, f_start, f_end - f_start, fn_fmt)
 
         # Links: [text](url), <url>, and raw https:// urls
         if "[" in text or "http://" in text or "https://" in text or "ftp://" in text:
