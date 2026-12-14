@@ -98,6 +98,7 @@ SHORTCUT_GROUPS: List[Tuple[str, List[Tuple[str, str, List[str]]]]] = [
             ("Export Note", "Export note to PDF, HTML, or Markdown", ["Ctrl", "E"]),
             ("Keyboard Shortcuts", "Display this keyboard shortcuts cheatsheet", ["Ctrl", "/"]),
             ("Preferences & Settings", "Open application settings dialog", ["Ctrl", ","]),
+            ("Toggle Dark / Light Mode", "Switch between Dark Mode and Light Mode", ["Alt", "D"]),
             ("Zoom In", "Increase overall application UI and editor zoom", ["Ctrl", "+"]),
             ("Zoom Out", "Decrease overall application UI and editor zoom", ["Ctrl", "-"]),
             ("Reset Zoom", "Restore 100% default application UI zoom", ["Ctrl", "0"]),

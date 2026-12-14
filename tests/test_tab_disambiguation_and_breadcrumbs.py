@@ -77,13 +77,73 @@ class TestTabBarAndBreadcrumbsUI(unittest.TestCase):
             bar.set_root_dir(root)
             bar.open_tab(p1, "Main")
             self.assertEqual(bar.tab_bar.tabText(0), "Main")
+            self.assertEqual(bar.tab_disambiguation_hint(0), "")
 
             bar.open_tab(p2, "Main")
-            self.assertEqual(bar.tab_bar.tabText(0), "Main  ./")
-            self.assertEqual(bar.tab_bar.tabText(1), "Main  website")
+            self.assertEqual(bar.tab_bar.tabText(0), "Main")
+            self.assertEqual(bar.tab_bar.tabText(1), "Main")
+            self.assertEqual(bar.tab_disambiguation_hint(0), "./")
+            self.assertEqual(bar.tab_disambiguation_hint(1), "website")
 
             bar.close_tab(p2)
             self.assertEqual(bar.tab_bar.tabText(0), "Main")
+            self.assertEqual(bar.tab_disambiguation_hint(0), "")
+            bar.deleteLater()
+
+    def test_long_tab_title_shows_full_name_up_to_255_chars(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            long_title = "From Tap to Electron The Complete Physics Journey Inside Your Computer"
+            very_long = "A" * 280
+            p1 = root / "long.md"
+            p2 = root / "vlong.md"
+            p1.write_text("# 1", encoding="utf-8")
+            p2.write_text("# 2", encoding="utf-8")
+
+            bar = EditorTabBar()
+            bar.set_root_dir(root)
+            bar.open_tab(p1, long_title)
+            bar.open_tab(p2, very_long)
+
+            self.assertEqual(bar.tab_bar.tabText(0), long_title)
+            self.assertEqual(len(bar.tab_bar.tabText(1)), 255)
+            self.assertTrue(bar.tab_bar.tabText(1).endswith("..."))
+            self.assertGreater(bar.tab_bar.tabSizeHint(0).width(), 300)
+            self.assertGreaterEqual(bar.tab_bar.height(), 42)
+            bar.deleteLater()
+
+    def test_long_folder_hint_is_not_truncated_under_short_title(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "FULLGAME").mkdir()
+            (root / "ADVENTUREMODE").mkdir()
+            p1 = root / "FULLGAME" / "Bugs.md"
+            p2 = root / "ADVENTUREMODE" / "Bugs.md"
+            p1.write_text("# 1", encoding="utf-8")
+            p2.write_text("# 2", encoding="utf-8")
+
+            bar = EditorTabBar()
+            bar.set_root_dir(root)
+            bar.open_tab(p1, "Bugs")
+            bar.open_tab(p2, "Bugs")
+
+            from PyQt6.QtCore import Qt
+            from PyQt6.QtGui import QFont, QFontMetrics
+            from PyQt6.QtWidgets import QStyle, QStyleOptionTab
+
+            hint_font = QFont(bar.tab_bar.font())
+            hint_font.setPixelSize(9)
+            hint_w = QFontMetrics(hint_font).horizontalAdvance("ADVENTUREMODE")
+
+            bar.resize(800, 42)
+            bar.show()
+            QApplication.processEvents()
+
+            opt = QStyleOptionTab()
+            bar.tab_bar.initStyleOption(opt, 1)
+            text_rect = bar.tab_bar.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, opt, bar.tab_bar)
+            self.assertGreaterEqual(text_rect.width(), hint_w)
+            self.assertEqual(bar.tab_disambiguation_hint(1), "ADVENTUREMODE")
             bar.deleteLater()
 
     def test_breadcrumb_bar_visibility_and_folder_click(self) -> None:

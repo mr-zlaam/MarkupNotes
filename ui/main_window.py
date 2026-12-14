@@ -361,6 +361,12 @@ class MainWindow(QMainWindow):
         alt_p_sc.activated.connect(self._on_alt_p_pressed)
         self._registered_shortcuts.append(alt_p_sc)
 
+        # Toggle Dark / Light Mode (Alt+D)
+        alt_d_sc = QShortcut(QKeySequence("Alt+D"), self)
+        alt_d_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        alt_d_sc.activated.connect(self._on_toggle_theme_mode)
+        self._registered_shortcuts.append(alt_d_sc)
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Handle window-level keyboard navigation and shortcuts."""
         if self._active_modal_overlay is not None and self._active_modal_overlay.isVisible():
@@ -749,6 +755,16 @@ class MainWindow(QMainWindow):
         """Re-apply theme immediately when OS color scheme flips while in 'system' mode."""
         if getattr(self.config.appearance, "theme", "system") == "system":
             self._apply_active_theme(force_refresh=True)
+
+    def _on_toggle_theme_mode(self) -> None:
+        """Toggle between Dark Mode and Light Mode (Alt+D)."""
+        from ui.theme import get_active_palette
+
+        current_name = get_active_palette().name
+        next_theme = "light" if current_name == "dark" else "dark"
+        self.config_manager.settings.appearance.theme = next_theme
+        self.config_manager.save()
+        self._on_settings_updated()
 
     def _on_settings_updated(self) -> None:
         """Propagate settings changes live across UI components."""

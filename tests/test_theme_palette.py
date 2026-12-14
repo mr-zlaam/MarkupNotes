@@ -212,6 +212,59 @@ class TestThemePaletteCentralization(unittest.TestCase):
                 app.setStyleSheet(prev_sheet)
                 app.processEvents()
 
+    def test_alt_d_toggles_theme_and_registered_in_shortcuts_guide(self) -> None:
+        """Alt+D toggles between dark and light mode and appears in SHORTCUT_CATEGORIES."""
+        import tempfile
+        from pathlib import Path
+
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QKeySequence
+        from PyQt6.QtTest import QTest
+
+        from core.config import ConfigManager
+        from core.storage import StorageManager
+        from ui.main_window import MainWindow
+        from ui.shortcuts_dialog import SHORTCUT_GROUPS
+
+        all_entries = [item for _cat, items in SHORTCUT_GROUPS for item in items]
+        self.assertTrue(
+            any(keys == ["Alt", "D"] and "Dark" in title and "Light" in title for title, _desc, keys in all_entries),
+            "Alt+D theme toggle must be registered in SHORTCUT_GROUPS",
+        )
+
+        prev_sheet = app.styleSheet()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            notes_dir = root / "notes"
+            notes_dir.mkdir(parents=True, exist_ok=True)
+            cfg = ConfigManager(config_file=root / "settings.json")
+            cfg.settings.appearance.theme = "dark"
+            cfg.save()
+            win = MainWindow(storage_manager=StorageManager(notes_dir), config_manager=cfg)
+            win.resize(1000, 680)
+            win.show()
+            app.processEvents()
+            try:
+                self.assertTrue(
+                    any(sc.key() == QKeySequence("Alt+D") for sc in win._registered_shortcuts)
+                )
+                self.assertIs(get_active_palette(), DARK_PALETTE)
+                QTest.keyClick(win, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+                app.processEvents()
+                self.assertEqual(cfg.settings.appearance.theme, "light")
+                self.assertIs(get_active_palette(), LIGHT_PALETTE)
+
+                QTest.keyClick(win, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+                app.processEvents()
+                self.assertEqual(cfg.settings.appearance.theme, "dark")
+                self.assertIs(get_active_palette(), DARK_PALETTE)
+            finally:
+                win.close()
+                win.deleteLater()
+                set_active_theme("dark")
+                app.setStyleSheet(prev_sheet)
+                app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

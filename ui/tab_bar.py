@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPaintEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QHBoxLayout,
@@ -24,6 +24,17 @@ from utils.icons import create_close_icon, create_plus_icon
 from utils.path_display import compute_tab_disambiguations
 
 
+MAX_TAB_TITLE_CHARS = 255
+TAB_BAR_HEIGHT = 42
+
+
+def _cap_tab_title(title: str) -> str:
+    """Return full tab title up to MAX_TAB_TITLE_CHARS characters."""
+    if len(title) <= MAX_TAB_TITLE_CHARS:
+        return title
+    return title[: MAX_TAB_TITLE_CHARS - 3] + "..."
+
+
 class _ScrollableTabBar(QTabBar):
     """QTabBar with middle-click close, drag-to-reorder, wheel scroll, and context menu."""
 
@@ -38,7 +49,7 @@ class _ScrollableTabBar(QTabBar):
         self.setExpanding(False)
         self.setMovable(True)
         self.setUsesScrollButtons(True)
-        self.setElideMode(Qt.TextElideMode.ElideRight)
+        self.setElideMode(Qt.TextElideMode.ElideNone)
         self.setMouseTracking(True)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
@@ -47,10 +58,35 @@ class _ScrollableTabBar(QTabBar):
     def set_tab_parts(self, parts_by_index: Dict[int, Tuple[str, str]]) -> None:
         """Store (base_title, disambiguation_hint) per tab index for custom label painting."""
         self._tab_parts = parts_by_index
+        self.updateGeometry()
         self.update()
 
+    def tabSizeHint(self, index: int) -> QSize:
+        """Size each tab to fit its full title and stacked folder hint (up to 255 chars)."""
+        base_size = super().tabSizeHint(index)
+        parts = self._tab_parts.get(index)
+        if parts is not None:
+            base_title, hint = parts
+        else:
+            base_title, hint = self.tabText(index), ""
+
+        base_font = QFont(self.font())
+        base_font.setPixelSize(12)
+        base_font.setWeight(QFont.Weight.Medium)
+        base_fm = QFontMetrics(base_font)
+        text_w = base_fm.horizontalAdvance(base_title)
+        if hint:
+            hint_font = QFont(self.font())
+            hint_font.setPixelSize(9)
+            hint_w = QFontMetrics(hint_font).horizontalAdvance(hint)
+            text_w = max(text_w, hint_w)
+
+        # Account for left/right QSS padding (12+8), close button (18), gap, and safety margin
+        needed_w = max(100, text_w + 58, base_size.width())
+        return QSize(needed_w, TAB_BAR_HEIGHT - 1)
+
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Render tabs, drawing any disambiguation folder hint in a muted smaller font."""
+        """Render tabs, stacking any disambiguation folder hint below the title in a small muted font."""
         if not any(hint for _title, hint in self._tab_parts.values()):
             super().paintEvent(event)
             return
@@ -74,39 +110,40 @@ class _ScrollableTabBar(QTabBar):
             painter.save()
             base_font = QFont(self.font())
             hint_font = QFont(self.font())
-            if hint_font.pointSize() > 8:
-                hint_font.setPointSize(hint_font.pointSize() - 1)
+            hint_font.setPixelSize(9)
 
             base_fm = QFontMetrics(base_font)
             hint_fm = QFontMetrics(hint_font)
-            gap = 6
-            avail_w = max(0, text_rect.width())
-            hint_w = hint_fm.horizontalAdvance(hint)
-            max_base_w = max(24, avail_w - hint_w - gap)
-            elided_base = base_fm.elidedText(base_title, Qt.TextElideMode.ElideRight, max_base_w)
-            base_w = base_fm.horizontalAdvance(elided_base)
+            avail_w = max(20, text_rect.width())
 
+            line_gap = 1
+            total_h = base_fm.height() + line_gap + hint_fm.height()
+            top_y = text_rect.top() + max(2, (text_rect.height() - total_h) // 2)
+
+            elided_base = base_fm.elidedText(base_title, Qt.TextElideMode.ElideRight, avail_w)
             painter.setFont(base_font)
             painter.setPen(QColor(pal.text_primary if is_selected else pal.text_secondary))
-            base_rect = QRect(text_rect.left(), text_rect.top(), min(base_w + 2, avail_w), text_rect.height())
+            base_rect = QRect(text_rect.left(), top_y, avail_w, base_fm.height())
             painter.drawText(
                 base_rect,
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 elided_base,
             )
 
-            rem_x = text_rect.left() + base_w + gap
-            rem_w = text_rect.right() - rem_x + 1
-            if rem_w > 8:
-                elided_hint = hint_fm.elidedText(hint, Qt.TextElideMode.ElideMiddle, rem_w)
-                painter.setFont(hint_font)
-                painter.setPen(QColor(pal.text_muted))
-                hint_rect = QRect(rem_x, text_rect.top(), rem_w, text_rect.height())
-                painter.drawText(
-                    hint_rect,
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                    elided_hint,
-                )
+            elided_hint = hint_fm.elidedText(hint, Qt.TextElideMode.ElideMiddle, avail_w)
+            painter.setFont(hint_font)
+            painter.setPen(QColor(pal.text_muted))
+            hint_rect = QRect(
+                text_rect.left(),
+                top_y + base_fm.height() + line_gap,
+                avail_w,
+                hint_fm.height(),
+            )
+            painter.drawText(
+                hint_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                elided_hint,
+            )
             painter.restore()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
@@ -150,7 +187,7 @@ class EditorTabBar(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
         self.setObjectName("EditorTabBarContainer")
-        self.setFixedHeight(34)
+        self.setFixedHeight(TAB_BAR_HEIGHT)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 4, 0)
@@ -161,7 +198,7 @@ class EditorTabBar(QWidget):
 
         self.tab_bar = _ScrollableTabBar(parent=self)
         self.tab_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.tab_bar.setFixedHeight(34)
+        self.tab_bar.setFixedHeight(TAB_BAR_HEIGHT)
         self.tab_bar.currentChanged.connect(self._on_current_changed)
         self.tab_bar.tabMoved.connect(self._on_tab_moved)
         self.tab_bar.tab_middle_clicked.connect(self._close_index)
@@ -197,9 +234,8 @@ class EditorTabBar(QWidget):
                 border: none;
                 border-right: 1px solid {pal.bg_surface};
                 padding: 0px 8px 0px 12px;
-                min-width: 110px;
-                max-width: 210px;
-                height: 33px;
+                min-width: 100px;
+                height: 41px;
                 font-size: 12px;
             }}
             QTabBar#EditorTabBar::tab:hover {{
@@ -312,24 +348,29 @@ class EditorTabBar(QWidget):
         self._root_dir = root_dir
         self._refresh_tab_labels()
 
+    def tab_disambiguation_hint(self, index: int) -> str:
+        """Return the stacked parent-folder hint for tab `index`, or '' if unique."""
+        parts = self.tab_bar._tab_parts.get(index)
+        return parts[1] if parts is not None else ""
+
     def _refresh_tab_labels(self) -> None:
-        """Recompute tab labels so duplicate titles show their shortest unique parent folder."""
+        """Recompute tab labels so duplicate titles show their shortest unique parent folder below."""
         entries: List[Tuple[Path, str]] = []
         for i in range(self.tab_bar.count()):
             p = self.tab_path(i)
             if p is None:
-                entries.append((Path(), self.tab_bar.tabText(i)))
+                entries.append((Path(), _cap_tab_title(self.tab_bar.tabText(i))))
             else:
-                base = self._base_titles.get(self._norm_path(p)) or p.stem or p.name
-                entries.append((p, base))
+                raw_base = self._base_titles.get(self._norm_path(p)) or p.stem or p.name
+                entries.append((p, _cap_tab_title(raw_base)))
 
         hints = compute_tab_disambiguations(entries, root_dir=self._root_dir)
         parts_by_index: Dict[int, Tuple[str, str]] = {}
         for i, ((_p, base), hint) in enumerate(zip(entries, hints)):
-            display = f"{base}  {hint}" if hint else base
-            if self.tab_bar.tabText(i) != display:
-                self.tab_bar.setTabText(i, display)
-            parts_by_index[i] = (base, hint)
+            capped_hint = _cap_tab_title(hint) if hint else ""
+            if self.tab_bar.tabText(i) != base:
+                self.tab_bar.setTabText(i, base)
+            parts_by_index[i] = (base, capped_hint)
         self.tab_bar.set_tab_parts(parts_by_index)
 
     def open_tab(self, path: Path, title: str, *, activate: bool = True, emit_signal: bool = False) -> int:
