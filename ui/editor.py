@@ -418,10 +418,13 @@ class MarkdownEditor(QTextEdit):
         self.viewport().update()
 
     def set_ui_scale(self, scale: float) -> None:
-        """Set UI scale factor and refresh highlighter and viewport."""
-        self.ui_scale = float(scale)
+        """Set UI scale factor and refresh highlighter and viewport when scale changes."""
+        new_scale = float(scale)
+        if abs(new_scale - getattr(self, "ui_scale", 1.0)) < 1e-6:
+            return
+        self.ui_scale = new_scale
         if hasattr(self, "highlighter"):
-            self.highlighter.ui_scale = float(scale)
+            self.highlighter.ui_scale = new_scale
         self._schedule_margin_update(full=True)
         self.viewport().update()
 
@@ -5785,94 +5788,137 @@ class EditorPanel(QWidget):
         """Propagate UI scale to markdown editor."""
         self.editor.set_ui_scale(scale)
 
-    def apply_config(self, config: Any, ui_scale: float = 1.0) -> None:
-        """Apply live configuration settings to the editor canvas with optional UI scaling."""
+    def apply_config(
+        self,
+        config: Any,
+        ui_scale: float = 1.0,
+        *,
+        _skip_rehighlight: bool = False,
+    ) -> None:
+        """Apply live configuration settings to the editor canvas, skipping redundant relayout/rehighlight."""
         if hasattr(config, "general") and hasattr(config.general, "ui_scale"):
             ui_scale = getattr(config.general, "ui_scale", 1.0)
         self.editor.set_ui_scale(ui_scale)
 
+        pal = get_active_palette()
+        needs_rehighlight = False
+        needs_cache_clear = False
+        scaled_font_size: Optional[int] = None
+
         if hasattr(config, "editor"):
             self._base_save_delay_ms = config.editor.auto_save_delay_ms
             self._save_timer.setInterval(self._base_save_delay_ms)
-            scaled_font_size = max(8, int(round(config.editor.font_size * ui_scale)))
-            self.editor._font_size_pt = scaled_font_size
-            if config.editor.font_family and config.editor.font_family != "System":
-                self.editor._font_family = config.editor.font_family
-            font = self.editor.font()
-            font.setPointSize(scaled_font_size)
-            if config.editor.font_family and config.editor.font_family != "System":
-                font.setFamily(config.editor.font_family)
-            self.editor.setFont(font)
-            self.editor.document().setDefaultFont(font)
-            mode = QTextEdit.LineWrapMode.WidgetWidth if config.editor.word_wrap else QTextEdit.LineWrapMode.NoWrap
-            self.editor.setLineWrapMode(mode)
-            self.editor.reset_horizontal_scroll()
-            if config.editor.word_wrap and hasattr(self.editor, "_transient_h_scrollbar"):
-                self.editor._transient_h_scrollbar.hide_immediately()
-            metrics = self.editor.fontMetrics()
-            self.editor._tab_size = config.editor.tab_size
-            self.editor.setTabStopDistance(float(metrics.horizontalAdvance(' ') * config.editor.tab_size))
 
-            # Scale note title font size proportionally with ui_scale (default 26px)
-            scaled_title_pt = max(16, int(round(26 * ui_scale)))
+            scaled_font_size = max(8, int(round(config.editor.font_size * ui_scale)))
+            eff_family = (
+                config.editor.font_family
+                if config.editor.font_family and config.editor.font_family != "System"
+                else ""
+            )
             h_pad = getattr(config.editor, "horizontal_padding", 36)
             scaled_h_pad = max(8, int(round(h_pad * ui_scale)))
-            pal = get_active_palette()
-            self.title_edit.setStyleSheet(f"""
-                QLineEdit#NoteTitleEdit {{
-                    background-color: transparent;
-                    border: none;
-                    color: {pal.text_primary};
-                    font-size: {scaled_title_pt}px;
-                    font-weight: 700;
-                    padding: 8px 4px 4px 4px;
-                    selection-background-color: {pal.accent};
-                }}
-                QLineEdit#NoteTitleEdit:focus {{
-                    border: none;
-                    background-color: transparent;
-                }}
-                QLineEdit#NoteTitleEdit:disabled {{
-                    color: {pal.text_disabled};
-                }}
-            """)
-            self.editor._horizontal_padding = scaled_h_pad
-            self.editor._refresh_editor_style()
-            self.editor.sticky_scroll.set_horizontal_padding(scaled_h_pad)
-            self.editor.sticky_scroll.set_enabled_by_setting(getattr(config.editor, "sticky_scroll", True))
-            self.editor._update_bottom_overscroll_margin()
-            self.editor._sync_viewport_overlays()
+            typo_sig = (scaled_font_size, eff_family, scaled_h_pad, ui_scale, pal.name)
+            typo_changed = typo_sig != getattr(self, "_last_typo_sig", None)
+
+            if typo_changed:
+                self._last_typo_sig = typo_sig
+                self.editor._font_size_pt = scaled_font_size
+                if eff_family:
+                    self.editor._font_family = eff_family
+                font = self.editor.font()
+                font.setPointSize(scaled_font_size)
+                if eff_family:
+                    font.setFamily(eff_family)
+                self.editor.setFont(font)
+                self.editor.document().setDefaultFont(font)
+
+                # Scale note title font size proportionally with ui_scale (default 26px)
+                scaled_title_pt = max(16, int(round(26 * ui_scale)))
+                self.title_edit.setStyleSheet(f"""
+                    QLineEdit#NoteTitleEdit {{
+                        background-color: transparent;
+                        border: none;
+                        color: {pal.text_primary};
+                        font-size: {scaled_title_pt}px;
+                        font-weight: 700;
+                        padding: 8px 4px 4px 4px;
+                        selection-background-color: {pal.accent};
+                    }}
+                    QLineEdit#NoteTitleEdit:focus {{
+                        border: none;
+                        background-color: transparent;
+                    }}
+                    QLineEdit#NoteTitleEdit:disabled {{
+                        color: {pal.text_disabled};
+                    }}
+                """)
+                self.editor._horizontal_padding = scaled_h_pad
+                self.editor._refresh_editor_style()
+                self.editor.sticky_scroll.set_horizontal_padding(scaled_h_pad)
+                self.editor._update_bottom_overscroll_margin()
+                needs_rehighlight = True
+                needs_cache_clear = True
+
+            mode = QTextEdit.LineWrapMode.WidgetWidth if config.editor.word_wrap else QTextEdit.LineWrapMode.NoWrap
+            if self.editor.lineWrapMode() != mode:
+                self.editor.setLineWrapMode(mode)
+                self.editor.reset_horizontal_scroll()
+                if config.editor.word_wrap and hasattr(self.editor, "_transient_h_scrollbar"):
+                    self.editor._transient_h_scrollbar.hide_immediately()
+
+            if typo_changed or self.editor._tab_size != config.editor.tab_size:
+                metrics = self.editor.fontMetrics()
+                self.editor._tab_size = config.editor.tab_size
+                self.editor.setTabStopDistance(float(metrics.horizontalAdvance(' ') * config.editor.tab_size))
+
+            show_sticky = getattr(config.editor, "sticky_scroll", True)
+            if self.editor.sticky_scroll._enabled_by_setting != show_sticky or typo_changed:
+                self.editor.sticky_scroll.set_enabled_by_setting(show_sticky)
+                self.editor._sync_viewport_overlays()
             if hasattr(self, "breadcrumb_bar"):
                 self.breadcrumb_bar.set_enabled_by_setting(getattr(config.editor, "show_breadcrumbs", True))
 
-        # Scale status/metadata labels proportionally
-        pal = get_active_palette()
-        scaled_meta_pt = max(8, int(round(11 * ui_scale)))
-        self.meta_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px;")
-        self.word_count_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px; padding-right: 6px;")
-        if hasattr(self, "tab_bar"):
-            self.tab_bar._apply_styles()
-        if hasattr(self, "breadcrumb_bar"):
-            self.breadcrumb_bar.refresh_theme()
-
-        self.editor.highlighter.ui_scale = ui_scale
+        # Scale status/metadata labels & chrome only when scale or theme changed
+        chrome_sig = (ui_scale, pal.name)
+        if chrome_sig != getattr(self, "_last_chrome_sig", None):
+            self._last_chrome_sig = chrome_sig
+            scaled_meta_pt = max(8, int(round(11 * ui_scale)))
+            self.meta_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px;")
+            self.word_count_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px; padding-right: 6px;")
+            if hasattr(self, "tab_bar"):
+                self.tab_bar._apply_styles()
+            if hasattr(self, "breadcrumb_bar"):
+                self.breadcrumb_bar.refresh_theme()
+            self.editor.highlighter.ui_scale = ui_scale
+            needs_rehighlight = True
 
         if hasattr(config, "markdown"):
-            self.editor.render_latex = getattr(config.markdown, "render_latex", True)
-            self.editor.render_mermaid = getattr(config.markdown, "render_mermaid", True)
-            self.editor.smart_list = getattr(config.markdown, "smart_list", True)
-            self.editor.code_line_numbers = getattr(config.markdown, "code_line_numbers", False)
+            render_latex = getattr(config.markdown, "render_latex", True)
+            render_mermaid = getattr(config.markdown, "render_mermaid", True)
+            smart_list = getattr(config.markdown, "smart_list", True)
+            code_line_numbers = getattr(config.markdown, "code_line_numbers", False)
+            self.editor.smart_list = smart_list
+            md_sig = (render_latex, render_mermaid, code_line_numbers)
+            if md_sig != getattr(self, "_last_md_sig", None):
+                self._last_md_sig = md_sig
+                self.editor.render_latex = render_latex
+                self.editor.render_mermaid = render_mermaid
+                self.editor.code_line_numbers = code_line_numbers
+                needs_rehighlight = True
+                needs_cache_clear = True
 
-        self.clear_inactive_note_cache()
-        self._save_active_viewport_state()
-        self.editor.highlighter.rehighlight()
-        self.editor.viewport().update()
-        if hasattr(config, "editor"):
+        if needs_cache_clear:
+            self.clear_inactive_note_cache()
+            self._save_active_viewport_state()
+        if needs_rehighlight and not _skip_rehighlight:
+            self.editor.highlighter.rehighlight()
+            self.editor.viewport().update()
+        if scaled_font_size is not None:
             self.zoom_changed.emit(scaled_font_size)
 
     def refresh_theme(self, config: Any, ui_scale: float = 1.0) -> None:
         """Re-apply theme colors to the editor, tab bar, highlighter, and popups."""
-        self.apply_config(config, ui_scale=ui_scale)
+        self.apply_config(config, ui_scale=ui_scale, _skip_rehighlight=True)
         self.editor.highlighter.refresh_theme()
         self.editor.highlighter.rehighlight()
         if hasattr(self.editor, "format_toolbar") and hasattr(self.editor.format_toolbar, "refresh_theme"):

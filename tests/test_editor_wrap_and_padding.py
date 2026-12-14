@@ -47,8 +47,9 @@ class TestEditorWrapAndPadding(unittest.TestCase):
         )
         panel.apply_config(cfg)
 
-        # Check stylesheet of title_edit and editor contains 72px
-        self.assertIn("72px", panel.title_edit.styleSheet())
+        # Editor stylesheet applies 72px padding outside viewport; title_edit sits inside viewport with 4px doc margin
+        self.assertIs(panel.title_edit.parent(), panel.editor.viewport())
+        self.assertIn("padding: 8px 4px 4px 4px;", panel.title_edit.styleSheet())
         self.assertIn("72px", panel.editor.styleSheet())
 
         # Test with UI scale factor
@@ -58,7 +59,7 @@ class TestEditorWrapAndPadding(unittest.TestCase):
         )
         panel.apply_config(cfg_scaled, ui_scale=1.5)
         expected_scaled = str(int(round(72 * 1.5)))
-        self.assertIn(f"{expected_scaled}px", panel.title_edit.styleSheet())
+        self.assertIn("padding: 8px 4px 4px 4px;", panel.title_edit.styleSheet())
         self.assertIn(f"{expected_scaled}px", panel.editor.styleSheet())
 
     def test_markdown_editor_toggle_word_wrap_method(self) -> None:

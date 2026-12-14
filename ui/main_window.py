@@ -751,6 +751,7 @@ class MainWindow(QMainWindow):
         )
         self._applied_theme_setting = theme_setting
         self._applied_resolved_theme = pal.name
+        self._applied_theme_scale = self.config.general.ui_scale
 
         if force_refresh and changed:
             self.editor.refresh_theme(self.config, ui_scale=self.config.general.ui_scale)
@@ -779,8 +780,14 @@ class MainWindow(QMainWindow):
     def _on_settings_updated(self) -> None:
         """Propagate settings changes live across UI components."""
         self.config = self.config_manager.settings
-        self._apply_active_theme(force_refresh=True)
-        self._apply_ui_scale(self.config.general.ui_scale)
+        theme_setting = getattr(self.config.appearance, "theme", "system")
+        ui_scale = self.config.general.ui_scale
+        if (
+            theme_setting != self._applied_theme_setting
+            or ui_scale != getattr(self, "_applied_theme_scale", None)
+        ):
+            self._apply_active_theme(force_refresh=True)
+        self._apply_ui_scale(ui_scale)
         self.sidebar.set_folder_colors(self.config.appearance.folder_colors)
         self.note_list.set_note_colors(self.config.appearance.note_colors)
         if hasattr(self, "backup_panel"):
