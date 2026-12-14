@@ -285,9 +285,14 @@ class FolderSidebar(QWidget):
         self._update_folder_items(current_selection)
 
     def set_folder_colors(self, colors: Dict[str, str]) -> None:
-        """Update cached folder colors and refresh UI."""
-        self._folder_colors = dict(colors)
-        self._update_folder_items()
+        """Update cached folder colors and refresh UI only when colors changed."""
+        new_colors = dict(colors)
+        if new_colors == self._folder_colors:
+            return
+        self._folder_colors = new_colors
+        cur_item = self.tree_widget.currentItem()
+        cur_folder = cur_item.data(0, Qt.ItemDataRole.UserRole) if cur_item is not None else None
+        self._update_folder_items(current_selection=cur_folder)
 
     def set_ui_scale(self, scale: float) -> None:
         """Update UI scaling factor for sidebar tree and header."""
@@ -840,9 +845,32 @@ class FolderSidebar(QWidget):
         sort_order: Optional[str] = None,
     ) -> None:
         """Populate the sidebar with 'All Notes' and custom folders tree."""
-        self._folders = folders
-        if sort_order is not None:
-            self._sort_order = normalize_sort_order(sort_order)
+        new_sort = normalize_sort_order(sort_order) if sort_order is not None else self._sort_order
+        if (
+            self.tree_widget.topLevelItemCount() > 0
+            and folders == self._folders
+            and new_sort == self._sort_order
+        ):
+            cur_item = self.tree_widget.currentItem()
+            cur_folder = cur_item.data(0, Qt.ItemDataRole.UserRole) if cur_item is not None else None
+            if cur_folder == current_selection:
+                return
+            target_item = (
+                self._find_item_for_folder(current_selection)
+                if current_selection is not None
+                else self.tree_widget.topLevelItem(0)
+            )
+            if target_item is not None:
+                self.tree_widget.blockSignals(True)
+                self.tree_widget.setCurrentItem(target_item)
+                self.tree_widget.blockSignals(False)
+                if not self._is_selection_mode:
+                    for i in range(self.tree_widget.topLevelItemCount()):
+                        self._refresh_folder_icon_state(self.tree_widget.topLevelItem(i), target_item)
+                return
+
+        self._folders = list(folders)
+        self._sort_order = new_sort
         self._update_folder_items(current_selection)
 
     def set_root_dir(self, root_dir: Optional[Path]) -> None:
@@ -986,64 +1014,67 @@ class FolderSidebar(QWidget):
 
     def _update_folder_items(self, current_selection: Optional[Path] = None) -> None:
         """Render folder items in hierarchical tree with expansion and selection icons."""
+        self.tree_widget.setUpdatesEnabled(False)
         self.tree_widget.blockSignals(True)
-        self.tree_widget.clear()
+        try:
+            self.tree_widget.clear()
 
-        # Item 0: All Notes (Pinned Root)
-        all_notes_item = QTreeWidgetItem(["All Notes"])
-        all_notes_item.setData(0, Qt.ItemDataRole.UserRole, None)
-        all_notes_color = self._folder_colors.get("All Notes") or "#0a84ff"
-        all_notes_item.setIcon(0, create_all_notes_icon(color=all_notes_color, size=16))
-        self.tree_widget.addTopLevelItem(all_notes_item)
+            # Item 0: All Notes (Pinned Root)
+            all_notes_item = QTreeWidgetItem(["All Notes"])
+            all_notes_item.setData(0, Qt.ItemDataRole.UserRole, None)
+            all_notes_color = self._folder_colors.get("All Notes") or "#0a84ff"
+            all_notes_item.setIcon(0, create_all_notes_icon(color=all_notes_color, size=16))
+            self.tree_widget.addTopLevelItem(all_notes_item)
 
-        selected_item = all_notes_item
+            selected_item = all_notes_item
 
-        # Map Path -> QTreeWidgetItem to parent subfolders cleanly
-        item_map: Dict[Path, QTreeWidgetItem] = {}
+            # Map Path -> QTreeWidgetItem to parent subfolders cleanly
+            item_map: Dict[Path, QTreeWidgetItem] = {}
 
-        # Sort folders hierarchically across all nesting depths (pinned siblings first)
-        sorted_folders = sort_folders(
-            self._folders,
-            sort_order=self._sort_order,
-            pinned_keys=self._pinned_keys,
-            root_dir=self._root_dir,
-        )
+            # Sort folders hierarchically across all nesting depths (pinned siblings first)
+            sorted_folders = sort_folders(
+                self._folders,
+                sort_order=self._sort_order,
+                pinned_keys=self._pinned_keys,
+                root_dir=self._root_dir,
+            )
 
-        for folder in sorted_folders:
-            item = QTreeWidgetItem([folder.name])
-            item.setData(0, Qt.ItemDataRole.UserRole, folder)
+            for folder in sorted_folders:
+                item = QTreeWidgetItem([folder.name])
+                item.setData(0, Qt.ItemDataRole.UserRole, folder)
 
-            if self._is_selection_mode:
-                if folder in self._selected_folders:
-                    item.setIcon(0, create_check_icon(size=14))
+                if self._is_selection_mode:
+                    if folder in self._selected_folders:
+                        item.setIcon(0, create_check_icon(size=14))
+                    else:
+                        item.setIcon(0, create_uncheck_icon(size=14))
                 else:
-                    item.setIcon(0, create_uncheck_icon(size=14))
-            else:
-                folder_color = self._folder_colors.get(folder.name) or "#e5a93c"
-                is_selected = current_selection is not None and folder == current_selection
-                item.setIcon(0, create_folder_icon(color=folder_color, size=16, is_open=is_selected))
+                    folder_color = self._folder_colors.get(folder.name) or "#e5a93c"
+                    is_selected = current_selection is not None and folder == current_selection
+                    item.setIcon(0, create_folder_icon(color=folder_color, size=16, is_open=is_selected))
 
-            parent_path = folder.parent
-            if parent_path in item_map:
-                item_map[parent_path].addChild(item)
-            else:
-                self.tree_widget.addTopLevelItem(item)
+                parent_path = folder.parent
+                if parent_path in item_map:
+                    item_map[parent_path].addChild(item)
+                else:
+                    self.tree_widget.addTopLevelItem(item)
 
-            item_map[folder] = item
+                item_map[folder] = item
 
-            if current_selection is not None and folder == current_selection:
-                selected_item = item
+                if current_selection is not None and folder == current_selection:
+                    selected_item = item
 
-        if not self._is_selection_mode:
-            self.tree_widget.setCurrentItem(selected_item)
+            if not self._is_selection_mode:
+                self.tree_widget.setCurrentItem(selected_item)
 
-        # Apply saved expansion/collapse state AFTER setCurrentItem so Qt does not auto-reopen collapsed parents
-        for folder, item in item_map.items():
-            if item.childCount() > 0:
-                is_expanded = self._folder_key(folder) not in self._collapsed_keys
-                item.setExpanded(is_expanded)
-
-        self.tree_widget.blockSignals(False)
+            # Apply saved expansion/collapse state AFTER setCurrentItem so Qt does not auto-reopen collapsed parents
+            for folder, item in item_map.items():
+                if item.childCount() > 0:
+                    is_expanded = self._folder_key(folder) not in self._collapsed_keys
+                    item.setExpanded(is_expanded)
+        finally:
+            self.tree_widget.blockSignals(False)
+            self.tree_widget.setUpdatesEnabled(True)
 
         if not self._is_selection_mode:
             current_item = self.tree_widget.currentItem()

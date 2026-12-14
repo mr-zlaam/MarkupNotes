@@ -761,6 +761,13 @@ class MainWindow(QMainWindow):
                 self.backup_panel._apply_styles()
             if self._settings_dialog is not None and hasattr(self._settings_dialog, "refresh_theme"):
                 self._settings_dialog.refresh_theme()
+            for overlay in (self._active_search_overlay, self._active_modal_overlay):
+                if overlay is not None and overlay is not self._settings_dialog and overlay.isVisible():
+                    if hasattr(overlay, "refresh_theme"):
+                        overlay.refresh_theme()
+                    elif hasattr(overlay, "_apply_styles"):
+                        overlay._apply_styles()
+                    overlay.update()
 
     def _on_system_color_scheme_changed(self, _scheme=None) -> None:
         """Re-apply theme immediately when OS color scheme flips while in 'system' mode."""

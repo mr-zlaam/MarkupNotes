@@ -304,6 +304,13 @@ class GlobalSearchDialog(QWidget):
         self.results_list.itemClicked.connect(self._activate_item)
         root_layout.addWidget(self.results_list, stretch=1)
 
+    def refresh_theme(self) -> None:
+        """Reapply active Light/Dark theme styles while overlay is open."""
+        self._apply_styles()
+        if hasattr(self, "results_list"):
+            self.results_list.viewport().update()
+        self.update()
+
     def _apply_styles(self) -> None:
         pal = get_active_palette()
         self.setStyleSheet(

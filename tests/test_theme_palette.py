@@ -258,6 +258,12 @@ class TestThemePaletteCentralization(unittest.TestCase):
                 app.processEvents()
                 self.assertEqual(cfg.settings.appearance.theme, "dark")
                 self.assertIs(get_active_palette(), DARK_PALETTE)
+
+                # Theme toggle must not clear/rebuild the sidebar folder tree
+                top_before = win.sidebar.tree_widget.topLevelItem(0)
+                QTest.keyClick(win, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+                app.processEvents()
+                self.assertIs(win.sidebar.tree_widget.topLevelItem(0), top_before)
             finally:
                 win.close()
                 win.deleteLater()

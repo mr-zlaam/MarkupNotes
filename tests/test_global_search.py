@@ -268,6 +268,45 @@ class TestGlobalVaultSearch(unittest.TestCase):
             win.deleteLater()
             app.processEvents()
 
+    def test_alt_d_live_themes_open_quick_open_and_global_search_overlays(self) -> None:
+        """Pressing Alt+D while QuickOpenDialog or GlobalSearchDialog is open refreshes its theme live."""
+        from ui.theme import DARK_PALETTE, LIGHT_PALETTE, set_active_theme
+
+        cfg = ConfigManager(config_file=self.root / "settings_theme.json")
+        cfg.settings.appearance.theme = "dark"
+        cfg.save()
+        win = MainWindow(storage_manager=StorageManager(self.vault), config_manager=cfg)
+        win.resize(1100, 700)
+        win.show()
+        app.processEvents()
+        try:
+            win._on_quick_open()
+            app.processEvents()
+            qo = win._active_search_overlay
+            self.assertIsNotNone(qo)
+            self.assertIn(DARK_PALETTE.bg_card, qo.styleSheet())
+
+            win._on_toggle_theme_mode()
+            app.processEvents()
+            self.assertIn(LIGHT_PALETTE.bg_card, qo.styleSheet())
+            win._on_escape_pressed()
+            app.processEvents()
+
+            win._on_global_search()
+            app.processEvents()
+            gs = win._active_search_overlay
+            self.assertIsNotNone(gs)
+            self.assertIn(LIGHT_PALETTE.bg_card, gs.styleSheet())
+
+            win._on_toggle_theme_mode()
+            app.processEvents()
+            self.assertIn(DARK_PALETTE.bg_card, gs.styleSheet())
+        finally:
+            set_active_theme("dark")
+            win.close()
+            win.deleteLater()
+            app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()
