@@ -159,7 +159,7 @@ class TestThemePaletteCentralization(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from PyQt6.QtCore import Qt
+        from PyQt6.QtCore import QTimer, Qt
         from PyQt6.QtTest import QTest
 
         from core.config import ConfigManager
@@ -179,22 +179,28 @@ class TestThemePaletteCentralization(unittest.TestCase):
             win.show()
             app.processEvents()
             try:
+                def _drive_popup_and_close() -> None:
+                    dlg = win._settings_dialog
+                    if dlg is None:
+                        return
+                    try:
+                        theme_combo = next(
+                            c
+                            for c in dlg.findChildren(ModernComboBox)
+                            if c.count() == 3 and c.itemText(0).startswith("Follow System")
+                        )
+                        theme_combo.showPopup()
+                        app.processEvents()
+
+                        view = theme_combo.view()
+                        rect = view.visualRect(view.model().index(1, 0))
+                        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+                        app.processEvents()
+                    finally:
+                        dlg.accept()
+
+                QTimer.singleShot(25, _drive_popup_and_close)
                 win._show_settings_dialog()
-                app.processEvents()
-                dlg = win._settings_dialog
-                self.assertIsNotNone(dlg)
-
-                theme_combo = next(
-                    c
-                    for c in dlg.findChildren(ModernComboBox)
-                    if c.count() == 3 and c.itemText(0).startswith("Follow System")
-                )
-                theme_combo.showPopup()
-                app.processEvents()
-
-                view = theme_combo.view()
-                rect = view.visualRect(view.model().index(1, 0))
-                QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
                 app.processEvents()
 
                 self.assertEqual(cfg.settings.appearance.theme, "light")

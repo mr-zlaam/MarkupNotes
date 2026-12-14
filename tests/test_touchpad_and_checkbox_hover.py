@@ -430,13 +430,16 @@ class TestTouchpadAndCheckboxHover(unittest.TestCase):
             text_slice = block_uncheck.text()[r.start : r.start + r.length]
             slice_map_uncheck[text_slice] = r.format
 
+        from ui.theme import get_active_palette
+
+        pal = get_active_palette()
         self.assertIn("bold", slice_map_uncheck)
         self.assertEqual(slice_map_uncheck["bold"].fontWeight(), QFont.Weight.DemiBold)
-        self.assertEqual(slice_map_uncheck["bold"].foreground().color().name(), "#ffffff")
+        self.assertEqual(slice_map_uncheck["bold"].foreground().color().name(), pal.text_primary.lower())
 
         self.assertIn("italic", slice_map_uncheck)
         self.assertTrue(slice_map_uncheck["italic"].fontItalic())
-        self.assertEqual(slice_map_uncheck["italic"].foreground().color().name(), "#dcdcdc")
+        self.assertEqual(slice_map_uncheck["italic"].foreground().color().name(), pal.text_editor.lower())
 
     def test_checkbox_toggle_zero_layout_shift(self) -> None:
         """Verify that checking and unchecking a checkbox does not shift the text or checkbox position."""
