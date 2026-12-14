@@ -175,6 +175,36 @@ class TestGitBackupAndPanel(unittest.TestCase):
         self.assertEqual(len(closed), 1)
         panel.deleteLater()
 
+    def test_sync_button_disabled_when_already_synced(self) -> None:
+        """Verify Sync button is disabled when repo is clean and up-to-date, and enabled when dirty or ahead."""
+        if not self.git_manager.is_git_installed():
+            self.skipTest("Git CLI is not installed on this test environment.")
+
+        self.git_manager.init_repo()
+        panel = BackupPanel(storage_manager=self.storage)
+
+        # Initialized & clean -> disabled
+        panel.refresh_status()
+        self.assertFalse(panel.btn_sync.isEnabled())
+
+        # Create an uncommitted note -> enabled
+        note = self.notes_dir / "unsynced.md"
+        note.write_text("# Unsynced\n", encoding="utf-8")
+        panel.refresh_status()
+        self.assertTrue(panel.btn_sync.isEnabled())
+
+        # Commit locally (ahead == 0 without upstream or clean) -> check clean repo disables again
+        ok, _ = self.git_manager.stage_and_commit("Initial commit")
+        self.assertTrue(ok)
+        panel.refresh_status()
+        status = self.git_manager.get_status()
+        if status.is_clean and status.ahead == 0 and getattr(status, "behind", 0) == 0:
+            self.assertFalse(panel.btn_sync.isEnabled())
+        else:
+            self.assertTrue(panel.btn_sync.isEnabled())
+
+        panel.deleteLater()
+
     def test_backup_panel_hides_non_markdown_files_while_git_still_tracks_them(self) -> None:
         """Non-Markdown files like .markup-notes/settings.json and images are hidden from UI but synced by Git."""
         if not self.git_manager.is_git_installed():

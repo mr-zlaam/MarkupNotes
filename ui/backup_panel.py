@@ -609,7 +609,24 @@ class BackupPanel(QWidget):
             for p in visible_deleted:
                 self._add_change_item(p, "Deleted")
 
-        # 3. Update Sync Status text & dot
+        # 3. Update Sync Status text, dot, and Sync button state
+        is_syncing = self._sync_thread is not None and self._sync_thread.isRunning()
+        needs_sync = (
+            (not status.is_clean)
+            or (status.ahead > 0)
+            or (getattr(status, "behind", 0) > 0)
+        )
+        if not self.git_manager.is_repo():
+            self.btn_sync.setEnabled(not is_syncing)
+            self.btn_sync.setToolTip("Synchronize notes with GitHub (Ctrl+Shift+S)")
+        else:
+            self.btn_sync.setEnabled((not is_syncing) and needs_sync)
+            self.btn_sync.setToolTip(
+                "Synchronize notes with GitHub (Ctrl+Shift+S)"
+                if needs_sync
+                else "Everything is already synced"
+            )
+
         if status.ahead > 0:
             self.sync_dot.setStyleSheet("color: #0a84ff; font-size: 8px;")
             self.lbl_sync_status.setText(f"{status.ahead} commit(s) ready to push")
@@ -708,7 +725,6 @@ class BackupPanel(QWidget):
                 post_cust is not None and post_cust != pre_cust,
                 post_sett is not None and post_sett != pre_sett,
             )
-        self.btn_sync.setEnabled(True)
         self.btn_sync.setText("☁  Sync Notes")
         self.refresh_status()
         self.sync_completed.emit(success, message)
