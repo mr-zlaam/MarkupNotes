@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication
 
+from core.config import ConfigManager
 from core.note import Note
 from core.storage import StorageManager
 from ui.main_window import MainWindow
@@ -62,6 +63,32 @@ class TestEmptyState(unittest.TestCase):
                 win.editor.empty_state.refresh_theme()
             finally:
                 win.close()
+
+    def test_reopen_after_closing_all_tabs_does_not_open_first_note(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "notes"
+            root.mkdir()
+            (root / "Alpha.md").write_text("# Alpha\n", encoding="utf-8")
+            (root / "Beta.md").write_text("# Beta\n", encoding="utf-8")
+
+            cfg_file = Path(tmp) / "settings.json"
+            mgr1 = ConfigManager(config_file=cfg_file)
+            win1 = MainWindow(storage_manager=StorageManager(root_dir=root), config_manager=mgr1)
+            try:
+                win1._on_close_all_tabs()
+                win1._flush_session_state()
+                self.assertEqual(win1.editor.tab_bar.count(), 0)
+            finally:
+                win1.close()
+
+            mgr2 = ConfigManager(config_file=cfg_file)
+            win2 = MainWindow(storage_manager=StorageManager(root_dir=root), config_manager=mgr2)
+            try:
+                self.assertEqual(win2.editor.tab_bar.count(), 0)
+                self.assertIsNone(win2._current_note)
+                self.assertIs(win2.editor._content_stack.currentWidget(), win2.editor.empty_state)
+            finally:
+                win2.close()
 
 
 if __name__ == "__main__":

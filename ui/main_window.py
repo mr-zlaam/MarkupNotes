@@ -1175,10 +1175,18 @@ class MainWindow(QMainWindow):
                         emit_signal=False,
                     )
 
+            should_emit_initial = (restored_note is not None) and (not defer_large_startup_note)
             self._refresh_notes(
                 preserve_path=str(restored_note) if restored_note is not None else None,
-                emit_selection=not defer_large_startup_note,
+                emit_selection=should_emit_initial,
             )
+            if restored_note is None:
+                if self.editor.tab_bar.count() > 0:
+                    first_tab = self.editor.tab_bar.all_paths()[0]
+                    self._on_tab_activated(first_tab)
+                else:
+                    self.note_list.clear_selection()
+                    self.editor.load_note(None)
 
             if defer_large_startup_note and restored_note is not None:
                 deferred_note = next(
