@@ -407,6 +407,8 @@ class MarkdownEditor(QTextEdit):
         self._hovered_table_col: Optional[tuple[int, int]] = None  # (tr_start, col_idx)
         self._table_col_handle_rect: Optional[QRectF] = None
         self._table_col_drag: Optional[tuple[int, int, int, float]] = None  # (tr_start, src_col, target_col, start_x)
+        self._hovered_math_block: Optional[int] = None
+        self._math_edit_btn_rects: dict[int, QRectF] = {}
         self._code_block_editor: Optional[QPlainTextEdit] = None
         self._active_code_block: Optional[tuple[int, int, str]] = None  # (cr_start, cr_end, orig_code)
         self._committing_code_block: bool = False
@@ -1506,6 +1508,15 @@ class MarkdownEditor(QTextEdit):
                             True,
                         )
 
+            active_math_preview_bottom: Dict[int, float] = {}
+            if self.render_latex and getattr(self, "view_mode", "live") == "live":
+                act_bn = self.highlighter.active_block_number
+                for mr in self.highlighter.math_regions:
+                    if mr.start_block <= act_bn <= mr.end_block:
+                        pix = render_math_to_pixmap(mr.latex, font_size=19.0, display_mode=True)
+                        log_h = pix.height() / pix.devicePixelRatio()
+                        active_math_preview_bottom[mr.end_block] = float(log_h + round(20.0 * scale))
+
             def _apply_to_block(b: QTextBlock) -> None:
                 b_num = b.blockNumber()
                 text = b.text()
@@ -1544,6 +1555,10 @@ class MarkdownEditor(QTextEdit):
                 if bf.nonBreakableLines() != target_nb:
                     bf.setNonBreakableLines(target_nb)
                     changed = True
+                target_bot_margin = active_math_preview_bottom.get(b_num, 0.0)
+                if abs(bf.bottomMargin() - target_bot_margin) > 0.5:
+                    bf.setBottomMargin(target_bot_margin)
+                    changed = True
                 if changed:
                     c = QTextCursor(b)
                     c.setBlockFormat(bf)
@@ -1552,6 +1567,7 @@ class MarkdownEditor(QTextEdit):
                 set(inactive_code_blocks)
                 | set(inactive_video_blocks)
                 | set(inactive_image_blocks)
+                | set(active_math_preview_bottom)
             )
             try:
                 if dirty_blocks is None:
@@ -2456,6 +2472,7 @@ class MarkdownEditor(QTextEdit):
         self._rendered_block_rects.clear()
         self._table_action_rects.clear()
         self._table_col_handle_rect = None
+        self._math_edit_btn_rects.clear()
         if view_mode == "source":
             self._image_card_rects.clear()
             self._video_card_rects.clear()
@@ -2561,11 +2578,9 @@ class MarkdownEditor(QTextEdit):
                     painter.drawLine(QPointF(cx, cy - arm), QPointF(cx, cy + arm))
                     painter.restore()
 
-        # 2. Render Inactive Display Math ($$ ... $$)
+        # 2. Render Display Math ($$ ... $$) — live preview below active source, or rendered card when inactive
         if self.render_latex:
             for mr in self.highlighter.math_regions:
-                if mr.start_block <= active_bn <= mr.end_block:
-                    continue
                 b_top = self.document().findBlockByNumber(mr.start_block)
                 b_bot = self.document().findBlockByNumber(mr.end_block)
                 if not (b_top.isValid() and b_bot.isValid()):
@@ -2573,18 +2588,50 @@ class MarkdownEditor(QTextEdit):
 
                 r_top = self.cursorRect(QTextCursor(b_top))
                 r_bot = self.cursorRect(QTextCursor(b_bot))
-                if r_top.top() > vp_height or r_bot.bottom() < 0:
+                if r_top.top() > vp_height or r_bot.bottom() < -200:
                     continue
-
-                math_rect = QRectF(float(r_top.left()), float(r_top.top()), float(vp_width - r_top.left() - 28), float(r_bot.bottom() - r_top.top()))
-                self._rendered_block_rects.append((mr.start_block, mr.end_block, math_rect))
 
                 pix = render_math_to_pixmap(mr.latex, font_size=19.0, display_mode=True)
                 log_w = pix.width() / pix.devicePixelRatio()
                 log_h = pix.height() / pix.devicePixelRatio()
+                card_w = float(max(120.0, vp_width - r_top.left() - 28))
+
+                if mr.start_block <= active_bn <= mr.end_block:
+                    # Active editing: keep source editable above and render live equation preview below
+                    if view_mode == "live":
+                        preview_top = float(r_bot.bottom()) + 8.0
+                        px = float(r_top.left()) + max(0.0, (card_w - log_w) / 2.0)
+                        painter.drawPixmap(QPointF(px, preview_top), pix)
+                    continue
+
+                if r_bot.bottom() < 0:
+                    continue
+
+                math_rect = QRectF(float(r_top.left()), float(r_top.top()), card_w, float(r_bot.bottom() - r_top.top()))
+                self._rendered_block_rects.append((mr.start_block, mr.end_block, math_rect))
+
                 px = math_rect.left() + max(0.0, (math_rect.width() - log_w) / 2.0)
                 py = math_rect.top() + max(0.0, (math_rect.height() - log_h) / 2.0)
                 painter.drawPixmap(QPointF(px, py), pix)
+
+                if view_mode == "live" and self._hovered_math_block == mr.start_block:
+                    painter.save()
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    painter.setPen(QPen(QColor(pal.border_strong), 1.0))
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawRoundedRect(math_rect, 6.0, 6.0)
+                    btn_r = QRectF(math_rect.right() - 28.0, math_rect.top() + 4.0, 24.0, 20.0)
+                    self._math_edit_btn_rects[mr.start_block] = btn_r
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QBrush(QColor(pal.bg_hover)))
+                    painter.drawRoundedRect(btn_r, 4.0, 4.0)
+                    b_font = QFont("DejaVu Sans Mono", -1)
+                    b_font.setPixelSize(10)
+                    b_font.setWeight(QFont.Weight.Bold)
+                    painter.setFont(b_font)
+                    painter.setPen(QColor(pal.text_secondary))
+                    painter.drawText(btn_r, int(Qt.AlignmentFlag.AlignCenter), "</>")
+                    painter.restore()
 
                 if has_sel and (mr.start_block <= sel_end_b and mr.end_block >= sel_start_b):
                     painter.save()
@@ -3714,6 +3761,34 @@ class MarkdownEditor(QTextEdit):
                 QToolTip.hideText()
             return
 
+        # Check if hovering over Display Math </> source button or math card
+        old_hovered_math = getattr(self, "_hovered_math_block", None)
+        new_hovered_math: Optional[int] = None
+        hovering_math_btn = False
+        if getattr(self, "view_mode", "live") == "live" and self.render_latex:
+            for mr_s, btn_r in list(self._math_edit_btn_rects.items()):
+                if btn_r.contains(pos):
+                    new_hovered_math = mr_s
+                    hovering_math_btn = True
+                    break
+            if new_hovered_math is None:
+                for mr in self.highlighter.math_regions:
+                    if mr.start_block <= active_bn <= mr.end_block:
+                        continue
+                    for s_b, _e_b, r_b in self._rendered_block_rects:
+                        if s_b == mr.start_block and r_b.contains(pos):
+                            new_hovered_math = mr.start_block
+                            break
+                    if new_hovered_math is not None:
+                        break
+        if old_hovered_math != new_hovered_math:
+            self._hovered_math_block = new_hovered_math
+            self.viewport().update()
+        if hovering_math_btn:
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+            QToolTip.showText(event.globalPosition().toPoint(), "Edit LaTeX source", self.viewport())
+            return
+
         # Inactive preview card hover (tables & code cards use IBeamCursor for in-place editing)
         hit_reg = self._region_at_pos(pos)
         if hit_reg is not None:
@@ -3859,6 +3934,22 @@ class MarkdownEditor(QTextEdit):
                         else:
                             self._append_table_row(tr_s)
                         return
+
+            # 3.95 Click on Display Math </> source button -> enter LaTeX source edit with live preview
+            if getattr(self, "view_mode", "live") == "live":
+                for mr_s, btn_r in list(self._math_edit_btn_rects.items()):
+                    if btn_r.contains(pos):
+                        mr = next((m for m in self.highlighter.math_regions if m.start_block == mr_s), None)
+                        if mr is not None:
+                            target_bn = mr.start_block + 1 if mr.end_block > mr.start_block else mr.start_block
+                            tb = self.document().findBlockByNumber(target_bn)
+                            if tb.isValid():
+                                c = QTextCursor(tb)
+                                c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+                                self.setTextCursor(c)
+                                self.ensureCursorVisible()
+                                self.viewport().update()
+                                return
 
             # 4. Click on Table Scrollbar or Table Cell (in Live Preview)
             for tr in self.highlighter.table_regions:
@@ -4709,6 +4800,9 @@ class MarkdownEditor(QTextEdit):
         if self._hovered_copy_btn is not None or self._hovered_edit_btn is not None:
             self._hovered_copy_btn = None
             self._hovered_edit_btn = None
+            self.viewport().update()
+        if self._hovered_math_block is not None:
+            self._hovered_math_block = None
             self.viewport().update()
         if self._hovered_table_block is not None or self._hovered_table_action is not None or self._hovered_table_col is not None:
             self._hovered_table_block = None

@@ -400,6 +400,51 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
 
         widget.deleteLater()
 
+    def test_display_math_hover_source_button_and_live_preview_margin(self) -> None:
+        widget = EditorPanel()
+        widget.resize(700, 420)
+        widget.show()
+        ed = widget.editor
+        ed.setPlainText("Intro\n$$\nE = mc^2\n$$\nAfter")
+        ed.highlighter.refresh_regions()
+        ed.highlighter.rehighlight()
+        QApplication.processEvents()
+
+        self.assertEqual(len(ed.highlighter.math_regions), 1)
+        mr = ed.highlighter.math_regions[0]
+        ed.viewport().grab()
+        math_rect = next(r for s, _e, r in ed._rendered_block_rects if s == mr.start_block)
+
+        # Hover math block -> </> button appears
+        ed.mouseMoveEvent(
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(math_rect.center()),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        ed.viewport().grab()
+        self.assertIn(mr.start_block, ed._math_edit_btn_rects)
+
+        # Click </> -> cursor enters source line and bottomMargin reserves live preview space
+        btn_center = ed._math_edit_btn_rects[mr.start_block].center()
+        ed.mousePressEvent(
+            QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                QPointF(btn_center),
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        ed._update_block_margins()
+        self.assertEqual(ed.textCursor().blockNumber(), mr.start_block + 1)
+        self.assertGreater(ed.document().findBlockByNumber(mr.end_block).blockFormat().bottomMargin(), 10.0)
+
+        widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
