@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 from typing import List, Optional, Union
 
-from PyQt6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QTimer, QVariantAnimation, Qt
+from PyQt6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QSize, QTimer, QVariantAnimation, Qt
 from PyQt6.QtGui import QCloseEvent, QColor, QDragEnterEvent, QDropEvent, QIcon, QKeyEvent, QKeySequence, QPainter, QPixmap, QShortcut
 from PyQt6.QtWidgets import QApplication, QMainWindow, QMessageBox, QSplitter, QStackedWidget, QWidget
 
@@ -17,6 +17,7 @@ from core.storage import StorageManager
 from ui.backup_panel import BackupPanel
 from ui.dialogs import ModernConfirmDialog, ModernInputDialog, ModernMessageDialog
 from ui.editor import EditorPanel
+from ui.explorer_sidebar import ExplorerSidebar
 from ui.global_search_dialog import GlobalSearchDialog
 from ui.note_list import NoteListPanel
 from ui.outline_panel import OutlinePanel
@@ -36,6 +37,17 @@ from utils.paths import (
 from utils.sorting import normalize_sort_order, sort_notes
 
 ZOOM_STEPS: tuple[float, ...] = (0.75, 0.85, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0)
+
+
+class _CollapsibleStackedWidget(QStackedWidget):
+    """QStackedWidget that collapses to 0px in QSplitter and delegates sizeHint to its active page."""
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, 0)
+
+    def sizeHint(self) -> QSize:
+        cur = self.currentWidget()
+        return cur.sizeHint() if cur is not None else QSize(0, 0)
 
 
 class _DrawerSlideOverlay(QWidget):
@@ -143,8 +155,11 @@ class MainWindow(QMainWindow):
         self.splitter = QSplitter(Qt.Orientation.Horizontal, parent=self)
         self.splitter.setChildrenCollapsible(True)
 
-        # 1. Left: Folders Sidebar
-        self.sidebar = FolderSidebar(parent=self.splitter)
+        # 1. Left: Stacked Sidebar (Two-Pane FolderSidebar vs Unified ExplorerSidebar)
+        self.left_sidebar_stack = _CollapsibleStackedWidget(parent=self.splitter)
+        self.left_sidebar_stack.setMinimumWidth(0)
+
+        self.sidebar = FolderSidebar(parent=self.left_sidebar_stack)
         self.sidebar.folder_selected.connect(self._on_folder_selected)
         self.sidebar.create_folder_requested.connect(self._on_create_folder)
         self.sidebar.collapse_requested.connect(self._toggle_sidebar)
@@ -163,6 +178,31 @@ class MainWindow(QMainWindow):
         self.sidebar.undo_file_op_requested.connect(self._on_undo_file_operation)
         self.sidebar.cancel_clipboard_requested.connect(self._clear_clipboard)
         self.sidebar.external_files_dropped.connect(self._on_external_files_dropped)
+        self.left_sidebar_stack.addWidget(self.sidebar)
+
+        self.explorer_sidebar = ExplorerSidebar(parent=self.left_sidebar_stack)
+        self.explorer_sidebar.note_selected.connect(self._on_note_selected)
+        self.explorer_sidebar.create_note_in_folder_requested.connect(self._on_create_note_in_folder)
+        self.explorer_sidebar.rename_note_requested.connect(self._on_rename_note)
+        self.explorer_sidebar.delete_note_requested.connect(self._on_delete_single_note)
+        self.explorer_sidebar.note_color_changed.connect(self._on_note_color_changed)
+        self.explorer_sidebar.pin_note_requested.connect(self._on_toggle_pin_note)
+        self.explorer_sidebar.cut_note_requested.connect(self._on_cut_note)
+        self.explorer_sidebar.copy_note_requested.connect(self._on_copy_note)
+        self.explorer_sidebar.create_folder_requested.connect(self._on_create_folder)
+        self.explorer_sidebar.rename_folder_requested.connect(self._on_rename_folder)
+        self.explorer_sidebar.delete_folder_requested.connect(self._on_delete_folder)
+        self.explorer_sidebar.folder_color_changed.connect(self._on_folder_color_changed)
+        self.explorer_sidebar.folder_expansion_changed.connect(self._schedule_session_save)
+        self.explorer_sidebar.pin_folder_requested.connect(self._on_toggle_pin_folder)
+        self.explorer_sidebar.cut_folder_requested.connect(self._on_cut_folder)
+        self.explorer_sidebar.copy_folder_requested.connect(self._on_copy_folder)
+        self.explorer_sidebar.paste_into_folder_requested.connect(self._on_paste_into_folder)
+        self.explorer_sidebar.item_drop_requested.connect(self._on_sidebar_item_dropped)
+        self.explorer_sidebar.external_files_dropped.connect(self._on_external_files_dropped)
+        self.explorer_sidebar.collapse_requested.connect(self._toggle_sidebar)
+        self.explorer_sidebar.reload_workspace_requested.connect(self.reload_workspace)
+        self.left_sidebar_stack.addWidget(self.explorer_sidebar)
 
         # 2. Middle: Note Cards List
         self.note_list = NoteListPanel(parent=self.splitter)
@@ -257,12 +297,24 @@ class MainWindow(QMainWindow):
         self.editor.note_loaded.connect(self._on_editor_note_loaded)
 
         # Restore layout from configuration
-        folders_w = self.config.layout.folders_width if self.config.layout.folders_visible else 0
-        notes_w = self.config.layout.notes_list_width if self.config.layout.notes_list_visible else 0
         total_w = self.config.window.width
-        editor_w = max(300, total_w - folders_w - notes_w)
-
-        self.splitter.setSizes([folders_w, notes_w, editor_w, 0])
+        if self._is_unified_sidebar():
+            self.left_sidebar_stack.setCurrentWidget(self.explorer_sidebar)
+            self.note_list.hide()
+            unified_w = (
+                self.config.layout.unified_sidebar_width
+                if self.config.layout.folders_visible
+                else 0
+            )
+            editor_w = max(300, total_w - unified_w)
+            self.splitter.setSizes([unified_w, 0, editor_w, 0])
+        else:
+            self.left_sidebar_stack.setCurrentWidget(self.sidebar)
+            self.note_list.show()
+            folders_w = self.config.layout.folders_width if self.config.layout.folders_visible else 0
+            notes_w = self.config.layout.notes_list_width if self.config.layout.notes_list_visible else 0
+            editor_w = max(300, total_w - folders_w - notes_w)
+            self.splitter.setSizes([folders_w, notes_w, editor_w, 0])
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setStretchFactor(2, 1)
@@ -549,6 +601,8 @@ class MainWindow(QMainWindow):
         self._current_note = note
         self.editor.load_note(note)
         self.note_list.select_note_by_path(str(note.path), emit_signal=False)
+        if self._is_unified_sidebar():
+            self.explorer_sidebar.select_note_by_path(str(note.path), emit_signal=False)
         self._reveal_active_note_parents(note)
         self._schedule_session_save()
 
@@ -567,6 +621,8 @@ class MainWindow(QMainWindow):
                 self._current_note = None
                 self.editor.load_note(None)
                 self.note_list.clear_selection()
+                if self._is_unified_sidebar():
+                    self.explorer_sidebar.select_note_by_path(None, emit_signal=False)
                 self._schedule_session_save()
         else:
             self._schedule_session_save()
@@ -712,6 +768,8 @@ class MainWindow(QMainWindow):
         scale = max(0.5, min(3.0, float(scale)))
         if hasattr(self, "sidebar") and hasattr(self.sidebar, "set_ui_scale"):
             self.sidebar.set_ui_scale(scale)
+        if hasattr(self, "explorer_sidebar") and hasattr(self.explorer_sidebar, "set_ui_scale"):
+            self.explorer_sidebar.set_ui_scale(scale)
         if hasattr(self, "note_list") and hasattr(self.note_list, "set_ui_scale"):
             self.note_list.set_ui_scale(scale)
         if hasattr(self, "editor"):
@@ -807,6 +865,10 @@ class MainWindow(QMainWindow):
         if force_refresh and changed:
             self.editor.refresh_theme(self.config, ui_scale=self.config.general.ui_scale)
             self.sidebar.viewport().update() if hasattr(self.sidebar, "viewport") else self.sidebar.update()
+            if hasattr(self, "explorer_sidebar"):
+                if self._is_unified_sidebar():
+                    self._sync_explorer_sidebar()
+                self.explorer_sidebar.tree_widget.viewport().update()
             self.note_list.list_widget.viewport().update()
             if hasattr(self, "backup_panel") and hasattr(self.backup_panel, "_apply_styles"):
                 self.backup_panel._apply_styles()
@@ -850,6 +912,14 @@ class MainWindow(QMainWindow):
         self._apply_ui_scale(ui_scale)
         self.sidebar.set_folder_colors(self.config.appearance.folder_colors)
         self.note_list.set_note_colors(self.config.appearance.note_colors)
+        if hasattr(self, "explorer_sidebar"):
+            desired_layout = getattr(self.config.layout, "sidebar_layout", "two_pane")
+            cur_widget = self.left_sidebar_stack.currentWidget()
+            cur_mode = "unified_tree" if cur_widget is self.explorer_sidebar else "two_pane"
+            if desired_layout != cur_mode:
+                self.apply_sidebar_layout(desired_layout)
+            elif desired_layout == "unified_tree":
+                self._sync_explorer_sidebar()
         if hasattr(self, "backup_panel"):
             self.backup_panel.sync_auto_backup_settings()
         new_sort_order = self._get_sort_order()
@@ -924,10 +994,14 @@ class MainWindow(QMainWindow):
     def _on_folder_color_changed(self, folder_name: str, color: Optional[str]) -> None:
         """Persist folder color change to configuration."""
         self.config_manager.set_folder_color(folder_name, color)
+        if self._is_unified_sidebar():
+            self._sync_explorer_sidebar()
 
     def _on_note_color_changed(self, note: Note, color: Optional[str]) -> None:
         """Persist note color change to configuration."""
         self.config_manager.set_note_color(str(note.path), color)
+        if self._is_unified_sidebar():
+            self._sync_explorer_sidebar()
 
     def _transfer_note_color(self, old_path_str: str, new_path_str: str) -> None:
         """Transfer custom color when a note file is renamed."""
@@ -1005,12 +1079,17 @@ class MainWindow(QMainWindow):
             for p in self.editor.tab_bar.all_paths()
             if (rel := self._serialize_workspace_path(p))
         ]
+        collapsed = (
+            self.explorer_sidebar.get_collapsed_folders()
+            if self._is_unified_sidebar() and hasattr(self, "explorer_sidebar")
+            else self.sidebar.get_collapsed_folders()
+        )
         self.config_manager.update_session(
             last_folder=folder_str,
             last_note=note_str,
             last_cursor_pos=cursor_pos,
             last_scroll_y=scroll_y,
-            collapsed_folders=self.sidebar.get_collapsed_folders(),
+            collapsed_folders=collapsed,
             open_tabs=open_tabs_serialized,
             save=persist,
         )
@@ -1252,6 +1331,8 @@ class MainWindow(QMainWindow):
             current_selection=self._current_folder,
             sort_order=sort_order,
         )
+        if self._is_unified_sidebar():
+            self._sync_explorer_sidebar()
         self._update_watcher_paths()
         current_path = str(self._current_note.path) if self._current_note else None
         self._refresh_notes(preserve_path=current_path, emit_selection=False)
@@ -1282,6 +1363,8 @@ class MainWindow(QMainWindow):
             current_selection=self._current_folder,
             sort_order=sort_order,
         )
+        if self._is_unified_sidebar():
+            self._sync_explorer_sidebar()
         self._update_watcher_paths()
 
         # Clear inactive document cache and reload active note preserving cursor & scroll
@@ -1354,6 +1437,8 @@ class MainWindow(QMainWindow):
             root_dir=self.storage.root_dir,
         )
         self._apply_note_list_view(preserve_path=preserve_path, emit_selection=emit_selection)
+        if self._is_unified_sidebar():
+            self._sync_explorer_sidebar()
 
     def _upsert_current_note_in_list(self, old_path: Path, updated_note: Note) -> None:
         """Update or insert a note inside `_all_current_notes` without rescanning disk."""
@@ -1379,6 +1464,8 @@ class MainWindow(QMainWindow):
             root_dir=self.storage.root_dir,
         )
         self._apply_note_list_view(preserve_path=str(note.path), emit_selection=False)
+        if self._is_unified_sidebar():
+            self._sync_explorer_sidebar()
 
     def _on_toggle_pin_active_note(self) -> None:
         """Toggle pin state for the currently open or selected note."""
@@ -1399,6 +1486,8 @@ class MainWindow(QMainWindow):
             current_selection=self._current_folder,
             sort_order=sort_order,
         )
+        if self._is_unified_sidebar():
+            self._sync_explorer_sidebar()
 
     def _on_alt_p_pressed(self) -> None:
         """Pin/unpin focused folder if sidebar tree has focus, else pin/unpin active note."""
@@ -1488,6 +1577,8 @@ class MainWindow(QMainWindow):
         if self._is_initializing or note is None:
             return
         self.sidebar.reveal_folder(note.path.parent)
+        if self._is_unified_sidebar() and hasattr(self, "explorer_sidebar"):
+            self.explorer_sidebar.select_note_by_path(str(note.path), emit_signal=False)
 
     def _on_editor_focus_received(self) -> None:
         """Reveal the currently active note's parent folders when editor text receives focus."""
@@ -1507,6 +1598,11 @@ class MainWindow(QMainWindow):
         self.editor.load_note(note)
         self._reveal_active_note_parents(note)
         self._schedule_session_save()
+
+    def _on_create_note_in_folder(self, folder: Optional[Path]) -> None:
+        """Create a new note inside the specified folder (from unified explorer)."""
+        self._current_folder = folder
+        self._on_create_note()
 
     def _on_create_note(self) -> None:
         self._is_saving_internally = True
@@ -1570,6 +1666,8 @@ class MainWindow(QMainWindow):
         self.editor.update_meta(self._current_note)
         self.editor.sync_active_cache_stat(current_path)
         self.note_list.update_note_card(str(current_path), self._current_note)
+        if self._is_unified_sidebar() and hasattr(self, "explorer_sidebar"):
+            self.explorer_sidebar.update_note_card(str(current_path), self._current_note)
         self._upsert_current_note_in_list(current_path, self._current_note)
         self.backup_panel.refresh_status()
         self.backup_panel.schedule_auto_backup()
@@ -1603,6 +1701,8 @@ class MainWindow(QMainWindow):
             self._current_note = Note.from_memory(renamed_path, current_content, time.time())
             self.editor.update_meta(self._current_note)
             self.note_list.update_note_card(str(current_path), self._current_note)
+            if self._is_unified_sidebar() and hasattr(self, "explorer_sidebar"):
+                self._sync_explorer_sidebar()
             self._upsert_current_note_in_list(current_path, self._current_note)
             self.backup_panel.refresh_status()
             self.backup_panel.schedule_auto_backup()
@@ -1872,20 +1972,76 @@ class MainWindow(QMainWindow):
         ]
         self.note_list.set_notes(filtered)
 
+    def _is_unified_sidebar(self) -> bool:
+        """Return True when the left sidebar is configured in unified VS Code-style tree mode."""
+        return getattr(self.config.layout, "sidebar_layout", "two_pane") == "unified_tree"
+
+    def _sync_explorer_sidebar(self) -> None:
+        """Populate and synchronize the unified ExplorerSidebar with current vault data."""
+        if not hasattr(self, "explorer_sidebar") or not self._is_unified_sidebar():
+            return
+        sort_order = self._get_sort_order()
+        self.explorer_sidebar.set_root_dir(self.storage.root_dir)
+        self.explorer_sidebar.set_collapsed_folders(self.config.session.collapsed_folders)
+        self.explorer_sidebar.set_pinned_folders(self.config.general.pinned_folders)
+        self.explorer_sidebar.set_pinned_notes(self.config.general.pinned_notes)
+        self.explorer_sidebar.set_folder_colors(self.config.appearance.folder_colors)
+        self.explorer_sidebar.set_note_colors(self.config.appearance.note_colors)
+        folders = self.storage.get_folders(sort_order=sort_order)
+        all_notes = self.storage.list_notes(folder=None, sort_order=sort_order)
+        self.explorer_sidebar.set_data(folders, all_notes, sort_order=sort_order)
+        if self._current_note is not None:
+            self.explorer_sidebar.select_note_by_path(str(self._current_note.path), emit_signal=False)
+
+    def apply_sidebar_layout(self, layout_mode: Optional[str] = None) -> None:
+        """Switch live between 'two_pane' (Folders + Notes) and 'unified_tree' (VS Code Explorer)."""
+        mode = layout_mode or getattr(self.config.layout, "sidebar_layout", "two_pane")
+        sizes = list(self.splitter.sizes())
+        total_w = sum(sizes) if sum(sizes) > 0 else self.width()
+        right_w = sizes[3] if len(sizes) > 3 else 0
+
+        if mode == "unified_tree":
+            self.left_sidebar_stack.setCurrentWidget(self.explorer_sidebar)
+            self.note_list.hide()
+            self._sync_explorer_sidebar()
+            left_w = (
+                self.config.layout.unified_sidebar_width
+                if self.config.layout.folders_visible
+                else 0
+            )
+            editor_w = max(200, total_w - left_w - right_w)
+            self.splitter.setSizes([left_w, 0, editor_w, right_w])
+        else:
+            self.left_sidebar_stack.setCurrentWidget(self.sidebar)
+            self.note_list.show()
+            folders_w = self.config.layout.folders_width if self.config.layout.folders_visible else 0
+            notes_w = self.config.layout.notes_list_width if self.config.layout.notes_list_visible else 0
+            editor_w = max(200, total_w - folders_w - notes_w - right_w)
+            self.splitter.setSizes([folders_w, notes_w, editor_w, right_w])
+
+        self._update_panel_buttons()
+
     def _on_splitter_moved(self, pos: int, index: int) -> None:
         """Track manual splitter adjustments and sync to configuration."""
         sizes = self.splitter.sizes()
-        if sizes[0] > 50:
-            self.config.layout.folders_width = sizes[0]
-            self.config.layout.folders_visible = True
-        elif sizes[0] == 0:
-            self.config.layout.folders_visible = False
+        if self._is_unified_sidebar():
+            if sizes[0] > 50:
+                self.config.layout.unified_sidebar_width = sizes[0]
+                self.config.layout.folders_visible = True
+            elif sizes[0] == 0:
+                self.config.layout.folders_visible = False
+        else:
+            if sizes[0] > 50:
+                self.config.layout.folders_width = sizes[0]
+                self.config.layout.folders_visible = True
+            elif sizes[0] == 0:
+                self.config.layout.folders_visible = False
 
-        if sizes[1] > 50:
-            self.config.layout.notes_list_width = sizes[1]
-            self.config.layout.notes_list_visible = True
-        elif sizes[1] == 0:
-            self.config.layout.notes_list_visible = False
+            if sizes[1] > 50:
+                self.config.layout.notes_list_width = sizes[1]
+                self.config.layout.notes_list_visible = True
+            elif sizes[1] == 0:
+                self.config.layout.notes_list_visible = False
 
         self._update_panel_buttons()
         self.config_manager.save()
@@ -1894,6 +2050,14 @@ class MainWindow(QMainWindow):
         """Synchronize toggle button visibilities and tooltips with current state."""
         folders_open = self.config.layout.folders_visible
         notes_open = self.config.layout.notes_list_visible
+
+        if self._is_unified_sidebar():
+            if hasattr(self, "explorer_sidebar"):
+                self.explorer_sidebar.collapse_btn.setVisible(folders_open)
+                self.explorer_sidebar.collapse_btn.setToolTip("Collapse Explorer (Ctrl+\\)")
+            self.editor.expand_notes_btn.setVisible(not folders_open)
+            self.editor.expand_notes_btn.setToolTip("Show Explorer (Ctrl+\\)")
+            return
 
         # 1. Folders domain: Sidebar owns its collapse button when open
         self.sidebar.collapse_btn.setVisible(folders_open)
@@ -2000,24 +2164,33 @@ class MainWindow(QMainWindow):
         anim.start()
 
     def _toggle_sidebar(self) -> None:
-        """Toggle left folders sidebar between collapsed (0px) and expanded with smooth slide."""
+        """Toggle left folders/explorer sidebar between collapsed (0px) and expanded with smooth slide."""
+        unified = self._is_unified_sidebar()
         if self.config.layout.folders_visible:
-            # Currently visible -> Collapse
             curr_w = self.splitter.sizes()[0]
             if curr_w > 80:
-                self.config.layout.folders_width = curr_w
+                if unified:
+                    self.config.layout.unified_sidebar_width = curr_w
+                else:
+                    self.config.layout.folders_width = curr_w
             self.config.layout.folders_visible = False
             self._animate_splitter_pane(pane_index=0, target_w=0)
         else:
-            # Currently collapsed -> Restore
-            restore_w = self.config.layout.folders_width
+            restore_w = (
+                self.config.layout.unified_sidebar_width
+                if unified
+                else self.config.layout.folders_width
+            )
             if restore_w < 120:
-                restore_w = 190
+                restore_w = 260 if unified else 190
             self.config.layout.folders_visible = True
             self._animate_splitter_pane(pane_index=0, target_w=restore_w)
 
     def _toggle_notes_list(self) -> None:
-        """Toggle middle notes list between collapsed (0px) and expanded with smooth slide."""
+        """Toggle middle notes list (or unified explorer in unified_tree mode) with smooth slide."""
+        if self._is_unified_sidebar():
+            self._toggle_sidebar()
+            return
         if self.config.layout.notes_list_visible:
             # Currently visible -> Collapse (distraction-free editor mode)
             curr_w = self.splitter.sizes()[1]
@@ -2188,6 +2361,8 @@ class MainWindow(QMainWindow):
                     cut_note = path
         self.sidebar.set_clipboard_state(has_clip, cut_folder)
         self.note_list.set_clipboard_state(has_clip, cut_note)
+        if hasattr(self, "explorer_sidebar"):
+            self.explorer_sidebar.set_clipboard_state(has_clip, cut_folder or cut_note)
 
     def _clear_clipboard(self) -> None:
         """Clear any pending cut/copy clipboard item."""
@@ -2521,6 +2696,8 @@ class MainWindow(QMainWindow):
             current_selection=self._current_folder,
             sort_order=sort_order,
         )
+        if self._is_unified_sidebar():
+            self._sync_explorer_sidebar()
         self._update_watcher_paths()
         preserve = str(select_note_path) if select_note_path and select_note_path.exists() else None
         self._refresh_notes(preserve_path=preserve, emit_selection=False)

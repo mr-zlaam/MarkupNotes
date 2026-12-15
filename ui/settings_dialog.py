@@ -527,6 +527,20 @@ class ModernSettingsDialog(QDialog):
         layout.addWidget(r2)
         self.setting_rows.append(r2)
 
+        # 2b. Sidebar Layout (Two-Pane vs Unified VS Code Explorer)
+        sidebar_combo = ModernComboBox()
+        sidebar_combo.addItems(["Two-Pane (Folders + Notes)", "Unified Explorer (VS Code Style)"])
+        layout_mode = getattr(cfg.layout, "sidebar_layout", "two_pane")
+        sidebar_combo.setCurrentIndex(1 if layout_mode == "unified_tree" else 0)
+        sidebar_combo.currentIndexChanged.connect(self._on_sidebar_layout_changed)
+        r_sidebar = SettingRow(
+            "Sidebar Layout",
+            "Choose between separate Folders/Notes panes or a single unified tree",
+            sidebar_combo,
+        )
+        layout.addWidget(r_sidebar)
+        self.setting_rows.append(r_sidebar)
+
         # 3. Interface Scale (Zoom)
         scale_combo = ModernComboBox()
         scale_options = [
@@ -907,6 +921,11 @@ class ModernSettingsDialog(QDialog):
         self.config_manager.settings.appearance.theme = theme
         self.config_manager.save()
         # Defer signal emission so QComboBox popup finishes hidePopup() before QSS repolish
+        self._deferred_update_timer.start(0)
+
+    def _on_sidebar_layout_changed(self, index: int) -> None:
+        mode = "unified_tree" if index == 1 else "two_pane"
+        self.config_manager.update_layout(sidebar_layout=mode)
         self._deferred_update_timer.start(0)
 
     def _apply_dialog_theme(self) -> None:
