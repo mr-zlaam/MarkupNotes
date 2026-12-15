@@ -270,13 +270,23 @@ class TestGitBackupAndPanel(unittest.TestCase):
         self.assertEqual(len(sizes), 4)
         self.assertEqual(sizes[3], 0)
 
-        # Clicking backup button opens the panel
+        # Clicking backup button slides the panel open
+        import time
         window.editor.backup_btn.click()
+        self.assertIsNotNone(window._active_pane_anim)
+        deadline = time.time() + 1.0
+        while window._active_pane_anim is not None and time.time() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.01)
         new_sizes = window.splitter.sizes()
         self.assertTrue(new_sizes[3] >= 280)
 
-        # Clicking again closes it
+        # Clicking again slides it closed
         window.editor.backup_btn.click()
+        deadline = time.time() + 1.0
+        while window._active_pane_anim is not None and time.time() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.01)
         closed_sizes = window.splitter.sizes()
         self.assertEqual(closed_sizes[3], 0)
 

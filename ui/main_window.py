@@ -1867,6 +1867,37 @@ class MainWindow(QMainWindow):
             return
 
         total_w = sum(sizes)
+        if pane_index == 3:
+            folders_w, notes_w = sizes[0], sizes[1]
+            self.backup_panel._is_sliding = True
+            self.backup_panel.setMinimumWidth(0)
+            anim = QVariantAnimation(self)
+            anim.setDuration(180)
+            anim.setStartValue(start_w)
+            anim.setEndValue(target_w)
+            anim.setEasingCurve(QEasingCurve.Type.OutQuart)
+
+            def _on_backup_step(val: object) -> None:
+                curr_w = int(val)
+                editor_w = max(200, total_w - folders_w - notes_w - curr_w)
+                self.splitter.setSizes([folders_w, notes_w, editor_w, curr_w])
+
+            def _on_backup_finish() -> None:
+                self._active_pane_anim = None
+                self.backup_panel._is_sliding = False
+                editor_w = max(200, total_w - folders_w - notes_w - target_w)
+                self.splitter.setSizes([folders_w, notes_w, editor_w, target_w])
+                if target_w > 0:
+                    self.backup_panel.setMinimumWidth(280)
+                    self.backup_panel.refresh_status()
+                self._update_panel_buttons()
+
+            anim.valueChanged.connect(_on_backup_step)
+            anim.finished.connect(_on_backup_finish)
+            self._active_pane_anim = anim
+            anim.start()
+            return
+
         other_pane_index = 1 if pane_index == 0 else 0
         other_w = sizes[other_pane_index]
 
@@ -1945,22 +1976,16 @@ class MainWindow(QMainWindow):
             self._animate_splitter_pane(pane_index=1, target_w=restore_w)
 
     def toggle_backup_panel(self) -> None:
-        """Toggle right-side Backup & Version History panel."""
+        """Toggle right-side Backup & Version History panel with smooth slide animation."""
         sizes = list(self.splitter.sizes())
         if len(sizes) < 4:
             return
 
-        folders_w, notes_w, editor_w, backup_w = sizes
+        backup_w = sizes[3]
         if backup_w > 20:
-            # Collapse backup panel
-            new_editor_w = editor_w + backup_w
-            self.splitter.setSizes([folders_w, notes_w, new_editor_w, 0])
+            self._animate_splitter_pane(pane_index=3, target_w=0)
         else:
-            # Expand backup panel to 320px
-            target_w = 320
-            new_editor_w = max(200, editor_w - target_w)
-            self.splitter.setSizes([folders_w, notes_w, new_editor_w, target_w])
-            self.backup_panel.refresh_status()
+            self._animate_splitter_pane(pane_index=3, target_w=320)
 
     def _on_quick_sync(self) -> None:
         """Execute quick cloud sync (Ctrl+Shift+S)."""
