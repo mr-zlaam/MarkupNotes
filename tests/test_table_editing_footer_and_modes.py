@@ -341,7 +341,7 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
         self.assertIsNotNone(tbl_rect)
         assert tbl_rect is not None
 
-        # Hover col 0 to show column handle
+        # Hover col 0 to show column handle and verify IBeamCursor on table body
         ed.mouseMoveEvent(
             QMouseEvent(
                 QEvent.Type.MouseMove,
@@ -351,6 +351,7 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
                 Qt.KeyboardModifier.NoModifier,
             )
         )
+        self.assertEqual(ed.viewport().cursor().shape(), Qt.CursorShape.IBeamCursor)
         ed.viewport().grab()
         self.assertIsNotNone(ed._table_col_handle_rect)
         assert ed._table_col_handle_rect is not None

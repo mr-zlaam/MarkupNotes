@@ -3714,9 +3714,16 @@ class MarkdownEditor(QTextEdit):
                 QToolTip.hideText()
             return
 
-        # Inactive preview card hover
-        if self._region_at_pos(pos) is not None:
-            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+        # Inactive preview card hover (tables & code cards use IBeamCursor for in-place editing)
+        hit_reg = self._region_at_pos(pos)
+        if hit_reg is not None:
+            s_blk = hit_reg[0]
+            is_editable_card = any(tr.start_block == s_blk for tr in self.highlighter.table_regions) or any(
+                cr.start_block == s_blk for cr in self.highlighter.code_regions
+            )
+            self.viewport().setCursor(
+                Qt.CursorShape.IBeamCursor if is_editable_card else Qt.CursorShape.PointingHandCursor
+            )
             QToolTip.hideText()
             return
 

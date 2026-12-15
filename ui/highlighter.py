@@ -65,7 +65,7 @@ ITALIC_RE = re.compile(
 INLINE_CODE_RE = re.compile(r"(?<!\\)(`)([^`\n]+)(?<!\\)\1")
 STRIKE_RE = re.compile(r"(?<!\\)(~{1,2})([^~\n]+?)(?<!\\)\1")
 ESCAPE_RE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!~|<>])")
-FOOTNOTE_DEF_RE = re.compile(r"^(\s{0,3})(\[\^[^\]\s]+\]:)(\s*)(.*)$")
+FOOTNOTE_DEF_RE = re.compile(r"^(\s{0,3})(\[\^(?:[^\]\s]+)\]:)(\s*)(.*)$")
 FOOTNOTE_REF_RE = re.compile(r"(?<!\\)(\[\^([^\]\s]+)\])(?!:)")
 LINK_RE = re.compile(
     r"(\[)([^\]]+)(\]\([^\s)]+\))|(<)((?:https?|ftp)://[^\s>]+)(>)|((?:https?|ftp)://[^\s<>\)\]`]+)"
@@ -1111,6 +1111,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             def_m = FOOTNOTE_DEF_RE.match(text)
             if def_m:
                 marker_s, marker_e = def_m.span(2)
+                caret_pos = marker_s + 1
                 body_s, body_e = def_m.span(4)
                 def_marker_fmt = QTextCharFormat()
                 if base_point_size:
@@ -1118,6 +1119,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 def_marker_fmt.setForeground(dim_color if is_checked else QColor(pal.md_link))
                 def_marker_fmt.setFontWeight(QFont.Weight.DemiBold)
                 self._format(text, marker_s, marker_e - marker_s, def_marker_fmt)
+                if not is_active:
+                    self._format(text, caret_pos, 1, self.hidden_format)
                 if body_e > body_s and not is_checked:
                     body_fmt = QTextCharFormat()
                     if base_point_size:
@@ -1138,6 +1141,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     elif base_point_size:
                         fn_fmt.setFontPointSize(base_point_size)
                     self._format(text, f_start, f_end - f_start, fn_fmt)
+                    if not is_active:
+                        self._format(text, f_start + 1, 1, self.hidden_format)
 
         # Links: [text](url), <url>, and raw https:// urls
         if "[" in text or "http://" in text or "https://" in text or "ftp://" in text:

@@ -62,19 +62,25 @@ class TestEscapedMarkdownAndFootnotes(unittest.TestCase):
         pal = get_active_palette()
         doc = editor.document()
 
-        # Reference [^1] on inactive line -> superscript + md_link color
+        # Reference [^1] on inactive line -> superscript + md_link color, '^' hidden
         b0 = doc.findBlockByNumber(0)
         ref_idx = b0.text().index("[^1]")
         ref_fmts = [r.format for r in b0.layout().formats() if r.start <= ref_idx < r.start + r.length]
         self.assertTrue(ref_fmts)
         self.assertEqual(ref_fmts[0].verticalAlignment(), QTextCharFormat.VerticalAlignment.AlignSuperScript)
         self.assertEqual(ref_fmts[0].foreground().color().name().lower(), pal.md_link.lower())
+        caret_fmts = [r.format for r in b0.layout().formats() if r.start <= ref_idx + 1 < r.start + r.length]
+        self.assertTrue(caret_fmts)
+        self.assertEqual(caret_fmts[0].foreground().color().alpha(), 0)
 
-        # Definition [^1]: -> md_link color on marker, text_secondary on body
+        # Definition [^1]: -> md_link color on marker, '^' hidden, text_secondary on body
         b1 = doc.findBlockByNumber(1)
         def_fmts = [r.format for r in b1.layout().formats() if r.start == 0]
         self.assertTrue(def_fmts)
         self.assertEqual(def_fmts[0].foreground().color().name().lower(), pal.md_link.lower())
+        def_caret = [r.format for r in b1.layout().formats() if r.start <= 1 < r.start + r.length]
+        self.assertTrue(def_caret)
+        self.assertEqual(def_caret[0].foreground().color().alpha(), 0)
 
         body_idx = b1.text().index("This is")
         body_fmts = [r.format for r in b1.layout().formats() if r.start <= body_idx < r.start + r.length]
