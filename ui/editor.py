@@ -17,6 +17,7 @@ from PyQt6.QtCore import (
     QPointF,
     QRect,
     QRectF,
+    QSize,
     QThreadPool,
     QTimer,
     QUrl,
@@ -196,22 +197,36 @@ from utils.table import (
 )
 
 
-class NoteTitleEdit(QLineEdit):
-    """Frameless modern note title input with smooth keyboard navigation (Notion/Craft aesthetic)."""
+class NoteTitleEdit(QTextEdit):
+    """Frameless auto-wrapping note title input with QLineEdit-compatible API."""
 
     down_pressed = pyqtSignal()
     enter_pressed = pyqtSignal()
+    textEdited = pyqtSignal(str)
+    editingFinished = pyqtSignal()
+    height_changed = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
         self.setObjectName("NoteTitleEdit")
+        self.setAcceptRichText(False)
         self.setPlaceholderText("Untitled")
-        title_font = QFont("Cantarell", 22)
-        title_font.setPointSize(22)
-        title_font.setBold(True)
+        self.setWordWrapMode(QTextOption.WrapMode.WordWrap)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setTabChangesFocus(True)
+        self.document().setDocumentMargin(0.0)
+
+        self._programmatic_change: bool = False
+        self._last_emitted_h: int = 0
+
+        title_font = QFont("Cantarell")
+        title_font.setPixelSize(26)
+        title_font.setWeight(QFont.Weight.Bold)
         self.setFont(title_font)
+        self.document().setDefaultFont(title_font)
         self.setStyleSheet("""
-            QLineEdit#NoteTitleEdit {
+            QTextEdit#NoteTitleEdit {
                 background-color: transparent;
                 border: none;
                 color: #ffffff;
@@ -220,14 +235,74 @@ class NoteTitleEdit(QLineEdit):
                 padding: 8px 4px 4px 4px;
                 selection-background-color: #0a84ff;
             }
-            QLineEdit#NoteTitleEdit:focus {
+            QTextEdit#NoteTitleEdit:focus {
                 border: none;
                 background-color: transparent;
             }
-            QLineEdit#NoteTitleEdit:disabled {
+            QTextEdit#NoteTitleEdit:disabled {
                 color: #555555;
             }
         """)
+        self.textChanged.connect(self._on_internal_text_changed)
+
+    def text(self) -> str:
+        """Return single-line title string."""
+        return self.toPlainText().replace("\r\n", " ").replace("\n", " ")
+
+    def setText(self, text: str) -> None:
+        """Programmatically set title text without emitting textEdited."""
+        clean = str(text or "").replace("\r\n", " ").replace("\n", " ")
+        self._programmatic_change = True
+        try:
+            self.setPlainText(clean)
+        finally:
+            self._programmatic_change = False
+        self._sync_height()
+
+    def setCursorPosition(self, pos: int) -> None:
+        """Place caret at character offset `pos`."""
+        cur = self.textCursor()
+        clamped = max(0, min(int(pos), len(self.toPlainText())))
+        cur.setPosition(clamped)
+        self.setTextCursor(cur)
+
+    def insertFromMimeData(self, source) -> None:
+        """Strip newlines on paste so title wraps visually as one paragraph."""
+        if source and source.hasText():
+            clean = source.text().replace("\r\n", " ").replace("\n", " ")
+            self.insertPlainText(clean)
+            return
+        super().insertFromMimeData(source)
+
+    def sizeHint(self) -> QSize:
+        """Compute wrapped height from document layout plus vertical padding."""
+        avail_w = max(80.0, float(self.width() - 8)) if self.width() > 20 else 600.0
+        self.document().setTextWidth(avail_w)
+        doc_h = float(self.document().size().height())
+        if doc_h <= 1.0:
+            doc_h = float(self.fontMetrics().height())
+        total_h = max(44, int(round(doc_h + 12.0)))
+        return QSize(max(120, self.width()), total_h)
+
+    def _sync_height(self) -> None:
+        new_h = self.sizeHint().height()
+        if new_h != self._last_emitted_h:
+            self._last_emitted_h = new_h
+            self.updateGeometry()
+            self.height_changed.emit()
+
+    def _on_internal_text_changed(self) -> None:
+        self._sync_height()
+        if not self._programmatic_change:
+            self.textEdited.emit(self.text())
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._sync_height()
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        self.editingFinished.emit()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         mods = event.modifiers()
@@ -243,13 +318,16 @@ class NoteTitleEdit(QLineEdit):
                 event.ignore()
                 return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.editingFinished.emit()
             self.enter_pressed.emit()
             event.accept()
             return
         elif event.key() == Qt.Key.Key_Down:
-            self.down_pressed.emit()
-            event.accept()
-            return
+            cur = self.textCursor()
+            if not cur.movePosition(QTextCursor.MoveOperation.Down):
+                self.down_pressed.emit()
+                event.accept()
+                return
         super().keyPressEvent(event)
 
 
@@ -4675,6 +4753,12 @@ class MarkdownEditor(QTextEdit):
         self._title_widget = widget
         if widget.parent() is not self.viewport():
             widget.setParent(self.viewport())
+        if hasattr(widget, "height_changed"):
+            widget.height_changed.connect(self._on_title_height_changed)
+        self._update_bottom_overscroll_margin()
+        self._sync_viewport_overlays()
+
+    def _on_title_height_changed(self) -> None:
         self._update_bottom_overscroll_margin()
         self._sync_viewport_overlays()
 
@@ -6938,8 +7022,13 @@ class EditorPanel(QWidget):
 
                 # Scale note title font size proportionally with ui_scale (default 26px)
                 scaled_title_pt = max(16, int(round(26 * ui_scale)))
+                title_font = self.title_edit.font()
+                title_font.setPixelSize(scaled_title_pt)
+                title_font.setWeight(QFont.Weight.Bold)
+                self.title_edit.setFont(title_font)
+                self.title_edit.document().setDefaultFont(title_font)
                 self.title_edit.setStyleSheet(f"""
-                    QLineEdit#NoteTitleEdit {{
+                    QTextEdit#NoteTitleEdit {{
                         background-color: transparent;
                         border: none;
                         color: {pal.text_primary};
@@ -6948,14 +7037,15 @@ class EditorPanel(QWidget):
                         padding: 8px 4px 4px 4px;
                         selection-background-color: {pal.accent};
                     }}
-                    QLineEdit#NoteTitleEdit:focus {{
+                    QTextEdit#NoteTitleEdit:focus {{
                         border: none;
                         background-color: transparent;
                     }}
-                    QLineEdit#NoteTitleEdit:disabled {{
+                    QTextEdit#NoteTitleEdit:disabled {{
                         color: {pal.text_disabled};
                     }}
                 """)
+                self.title_edit._sync_height()
                 self.editor._horizontal_padding = scaled_h_pad
                 self.editor._readable_line_length = readable_line
                 self.editor._max_readable_width = readable_width

@@ -43,24 +43,25 @@ class TestEditorWrapAndPadding(unittest.TestCase):
         cfg = AppSettings(
             editor=EditorConfig(
                 horizontal_padding=72,
+                readable_line_length=False,
             )
         )
         panel.apply_config(cfg)
 
-        # Editor stylesheet applies 72px padding outside viewport; title_edit sits inside viewport with 4px doc margin
+        # Editor applies 72px viewport margin; title_edit sits inside viewport with 4px doc margin
         self.assertIs(panel.title_edit.parent(), panel.editor.viewport())
         self.assertIn("padding: 8px 4px 4px 4px;", panel.title_edit.styleSheet())
-        self.assertIn("72px", panel.editor.styleSheet())
+        self.assertEqual(panel.editor.viewportMargins().left(), 72)
 
         # Test with UI scale factor
         cfg_scaled = AppSettings(
             general=GeneralConfig(ui_scale=1.5),
-            editor=EditorConfig(horizontal_padding=72),
+            editor=EditorConfig(horizontal_padding=72, readable_line_length=False),
         )
         panel.apply_config(cfg_scaled, ui_scale=1.5)
-        expected_scaled = str(int(round(72 * 1.5)))
+        expected_scaled = int(round(72 * 1.5))
         self.assertIn("padding: 8px 4px 4px 4px;", panel.title_edit.styleSheet())
-        self.assertIn(f"{expected_scaled}px", panel.editor.styleSheet())
+        self.assertEqual(panel.editor.viewportMargins().left(), expected_scaled)
 
     def test_markdown_editor_toggle_word_wrap_method(self) -> None:
         """Verify toggle_word_wrap switches mode and emits word_wrap_toggled."""
@@ -145,7 +146,7 @@ class TestEditorWrapAndPadding(unittest.TestCase):
         for scale in (1.0, 1.25, 1.5, 2.0):
             cfg = AppSettings(
                 general=GeneralConfig(ui_scale=scale),
-                editor=EditorConfig(font_size=12, horizontal_padding=36),
+                editor=EditorConfig(font_size=12, horizontal_padding=36, readable_line_length=False),
             )
             panel.apply_config(cfg, ui_scale=scale)
             expected_font = max(8, int(round(12 * scale)))
@@ -153,8 +154,23 @@ class TestEditorWrapAndPadding(unittest.TestCase):
 
             self.assertEqual(panel.editor.font().pointSize(), expected_font)
             self.assertEqual(panel.editor._horizontal_padding, expected_pad)
-            self.assertIn(f"{expected_pad}px", panel.editor.styleSheet())
+            self.assertEqual(panel.editor.viewportMargins().left(), expected_pad)
             self.assertIn(f"{expected_font}pt", panel.editor.styleSheet())
+
+    def test_long_note_title_wraps_to_multiple_lines(self) -> None:
+        panel = EditorPanel()
+        panel.resize(700, 500)
+        panel.show()
+        QApplication.processEvents()
+        panel.title_edit.setText("Short")
+        short_h = panel.title_edit.sizeHint().height()
+        panel.title_edit.setText(
+            "From Tap to Electron The Complete Physics Journey Inside Your Computer With Extra Words"
+        )
+        QApplication.processEvents()
+        long_h = panel.title_edit.sizeHint().height()
+        self.assertGreater(long_h, short_h + 15)
+        panel.deleteLater()
 
 
 if __name__ == "__main__":

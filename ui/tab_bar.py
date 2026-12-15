@@ -145,7 +145,7 @@ class _ScrollableTabBar(QTabBar):
         border_pen = QPen(border_color, 1.0)
         painter.setPen(border_pen)
         cur_rect = self.tabRect(cur_idx) if cur_idx >= 0 else QRect()
-        flare = 6.0
+        flare = 11.0
         inset = 2.5
         if cur_idx >= 0 and cur_rect.isValid():
             x0 = float(cur_rect.left()) + inset
@@ -166,13 +166,13 @@ class _ScrollableTabBar(QTabBar):
 
             fill_path = QPainterPath()
             fill_path.moveTo(x0 - flare, h)
-            fill_path.cubicTo(x0 - flare * 0.35, h, x0, h - flare * 0.35, x0, h - flare)
+            fill_path.cubicTo(x0 - flare * 0.35, h, x0, h - flare * 0.45, x0, h - flare)
             fill_path.lineTo(x0, y0 + r)
             fill_path.quadTo(x0, y0, x0 + r, y0)
             fill_path.lineTo(x1 - r, y0)
             fill_path.quadTo(x1, y0, x1, y0 + r)
             fill_path.lineTo(x1, h - flare)
-            fill_path.cubicTo(x1, h - flare * 0.35, x1 + flare * 0.35, h, x1 + flare, h)
+            fill_path.cubicTo(x1, h - flare * 0.45, x1 + flare * 0.35, h, x1 + flare, h)
             fill_path.closeSubpath()
 
             painter.setPen(Qt.PenStyle.NoPen)
@@ -181,13 +181,13 @@ class _ScrollableTabBar(QTabBar):
 
             stroke_path = QPainterPath()
             stroke_path.moveTo(x0 - flare, y_line)
-            stroke_path.cubicTo(x0 - flare * 0.35, y_line, x0, y_line - flare * 0.35, x0, y_line - flare)
+            stroke_path.cubicTo(x0 - flare * 0.35, y_line, x0, y_line - flare * 0.45, x0, y_line - flare)
             stroke_path.lineTo(x0, y0 + r)
             stroke_path.quadTo(x0, y0, x0 + r, y0)
             stroke_path.lineTo(x1 - r, y0)
             stroke_path.quadTo(x1, y0, x1, y0 + r)
             stroke_path.lineTo(x1, y_line - flare)
-            stroke_path.cubicTo(x1, y_line - flare * 0.35, x1 + flare * 0.35, y_line, x1 + flare, y_line)
+            stroke_path.cubicTo(x1, y_line - flare * 0.45, x1 + flare * 0.35, y_line, x1 + flare, y_line)
 
             painter.setPen(border_pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
