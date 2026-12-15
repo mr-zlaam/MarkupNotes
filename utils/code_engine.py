@@ -321,20 +321,7 @@ def render_code_card(
         "Copied!" if is_copied else "Copy",
     )
 
-    # 5. Edit Button on header (left of copy button)
-    edit_btn_rect = get_code_edit_button_rect(card_rect, ui_scale=ui_scale)
-    painter.setPen(QPen(QColor(pal.text_dim if is_edit_hovered else btn_border), 1.0))
-    painter.setBrush(QBrush(QColor(btn_bg_hover if is_edit_hovered else btn_bg)))
-    painter.drawRoundedRect(edit_btn_rect, btn_r, btn_r)
-
-    painter.setPen(QColor(pal.text_primary if is_edit_hovered else pal.text_secondary))
-    painter.drawText(
-        edit_btn_rect,
-        int(Qt.AlignmentFlag.AlignCenter),
-        "Edit",
-    )
-
-    # 6. Language badge (left of edit button)
+    # 5. Language badge (left of copy button)
     badge_name = region.language.upper() if region.language else "CODE"
     badge_font = QFont("Cantarell", -1)
     badge_font.setPixelSize(max(8, int(round(11 * ui_scale))))
@@ -342,7 +329,7 @@ def render_code_card(
     painter.setFont(badge_font)
     painter.setPen(QColor(pal.text_muted))
     badge_w = 82.0 * ui_scale
-    badge_rect = QRectF(edit_btn_rect.left() - badge_w - round(8.0 * ui_scale), card_rect.top(), badge_w, header_h)
+    badge_rect = QRectF(copy_btn_rect.left() - badge_w - round(10.0 * ui_scale), card_rect.top(), badge_w, header_h)
     painter.drawText(
         badge_rect,
         int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),

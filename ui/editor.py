@@ -3445,24 +3445,8 @@ class MarkdownEditor(QTextEdit):
         if old_hovered_copy is not None:
             self.viewport().update()
 
-        # Check if hovering over Code Edit button
-        old_hovered_edit = self._hovered_edit_btn
+        # Code Edit button removed; clear hover state
         self._hovered_edit_btn = None
-        for cr in self.highlighter.code_regions:
-            if not (cr.start_block <= active_bn <= cr.end_block):
-                card_rect = self._get_code_card_rect(cr)
-                if card_rect is not None and card_rect.contains(pos):
-                    edit_btn = get_code_edit_button_rect(card_rect, ui_scale=scale)
-                    if edit_btn.contains(pos):
-                        self._hovered_edit_btn = cr.start_block
-                        self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-                        QToolTip.showText(event.globalPosition().toPoint(), "Edit code block", self.viewport())
-                        if old_hovered_edit != self._hovered_edit_btn:
-                            self.viewport().update()
-                        return
-
-        if old_hovered_edit is not None:
-            self.viewport().update()
 
         # Check if hovering over table add-column / add-row '+' buttons or table body
         old_hovered_tbl = self._hovered_table_block
@@ -3686,9 +3670,8 @@ class MarkdownEditor(QTextEdit):
                 for cr in self.highlighter.code_regions:
                     card_rect = self._get_code_card_rect(cr)
                     if card_rect is not None and card_rect.contains(pos):
-                        edit_btn = get_code_edit_button_rect(card_rect, ui_scale=scale)
                         header_h = round(28.0 * scale)
-                        if edit_btn.contains(pos) or pos.y() >= (card_rect.top() + header_h):
+                        if pos.y() >= (card_rect.top() + header_h):
                             self._open_code_block_editor(cr, card_rect, click_pos=pos)
                             return
 
