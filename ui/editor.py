@@ -491,6 +491,7 @@ class MarkdownEditor(QTextEdit):
         self._committing_table_cell: bool = False
         self._hovered_table_block: Optional[int] = None
         self._hovered_table_action: Optional[tuple[int, str]] = None
+        self._hovered_table_edges: dict[int, set[str]] = {}
         self._table_action_rects: dict[tuple[int, str], QRectF] = {}
         self._hovered_table_col: Optional[tuple[int, int]] = None  # (tr_start, col_idx)
         self._table_col_handle_rect: Optional[QRectF] = None
@@ -2696,10 +2697,15 @@ class MarkdownEditor(QTextEdit):
                         painter.restore()
 
                 col_btn, row_btn = self._get_table_add_button_rects(table_rect)
-                self._table_action_rects[(tr.start_block, "add_col")] = col_btn
-                self._table_action_rects[(tr.start_block, "add_row")] = row_btn
-                for act_name, b_rect in (("add_col", col_btn), ("add_row", row_btn)):
+                visible_edges = self._hovered_table_edges.get(tr.start_block, set())
+                for act_name, edge_key, b_rect in (
+                    ("add_col", "right", col_btn),
+                    ("add_row", "bottom", row_btn),
+                ):
                     is_act_hover = self._hovered_table_action == (tr.start_block, act_name)
+                    if edge_key not in visible_edges and not is_act_hover:
+                        continue
+                    self._table_action_rects[(tr.start_block, act_name)] = b_rect
                     painter.save()
                     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                     painter.setPen(QPen(QColor(pal.accent if is_act_hover else pal.border_strong), 1.1))
@@ -3740,9 +3746,11 @@ class MarkdownEditor(QTextEdit):
         old_hovered_tbl = self._hovered_table_block
         old_hovered_act = self._hovered_table_action
         old_hovered_col = self._hovered_table_col
+        old_hovered_edges = dict(self._hovered_table_edges)
         new_hovered_tbl: Optional[int] = None
         new_hovered_act: Optional[tuple[int, str]] = None
         new_hovered_col: Optional[tuple[int, int]] = None
+        new_hovered_edges: dict[int, set[str]] = {}
         hovering_col_handle = False
         if getattr(self, "view_mode", "live") == "live":
             if (
@@ -3758,24 +3766,47 @@ class MarkdownEditor(QTextEdit):
                     if act_rect.contains(pos):
                         new_hovered_tbl = tr_s
                         new_hovered_act = (tr_s, act_name)
+                        new_hovered_edges[tr_s] = {"right" if act_name == "add_col" else "bottom"}
                         break
                 if new_hovered_tbl is None:
                     for tr in self.highlighter.table_regions:
                         tbl_rect = self._get_table_rect(tr)
                         if tbl_rect is not None and tbl_rect.adjusted(0.0, -16.0, 26.0, 24.0).contains(pos):
                             new_hovered_tbl = tr.start_block
-                            cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
-                            hit = get_table_cell_at_pos(pos.x(), pos.y(), tbl_rect, tr, self.font(), scroll_x=cur_s)
-                            if hit is not None:
-                                new_hovered_col = (tr.start_block, hit[2])
-                            elif old_hovered_col is not None and old_hovered_col[0] == tr.start_block:
-                                new_hovered_col = old_hovered_col
+                            edges: set[str] = set()
+                            if (
+                                tbl_rect.right() - 28.0 <= pos.x() <= tbl_rect.right() + 28.0
+                                and tbl_rect.top() <= pos.y() <= tbl_rect.bottom()
+                            ):
+                                edges.add("right")
+                            if (
+                                tbl_rect.bottom() - 24.0 <= pos.y() <= tbl_rect.bottom() + 28.0
+                                and tbl_rect.left() <= pos.x() <= tbl_rect.right()
+                            ):
+                                edges.add("bottom")
+                            if edges:
+                                new_hovered_edges[tr.start_block] = edges
+
+                            # Only show column drag handle & blue outline when hovering the top edge
+                            if tbl_rect.top() - 16.0 <= pos.y() <= tbl_rect.top() + 18.0:
+                                cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
+                                hit = get_table_cell_at_pos(pos.x(), pos.y(), tbl_rect, tr, self.font(), scroll_x=cur_s)
+                                if hit is not None:
+                                    new_hovered_col = (tr.start_block, hit[2])
+                                elif old_hovered_col is not None and old_hovered_col[0] == tr.start_block:
+                                    new_hovered_col = old_hovered_col
                             break
 
         self._hovered_table_block = new_hovered_tbl
         self._hovered_table_action = new_hovered_act
         self._hovered_table_col = new_hovered_col
-        if old_hovered_tbl != new_hovered_tbl or old_hovered_act != new_hovered_act or old_hovered_col != new_hovered_col:
+        self._hovered_table_edges = new_hovered_edges
+        if (
+            old_hovered_tbl != new_hovered_tbl
+            or old_hovered_act != new_hovered_act
+            or old_hovered_col != new_hovered_col
+            or old_hovered_edges != new_hovered_edges
+        ):
             self.viewport().update()
 
         if hovering_col_handle:
@@ -4956,10 +4987,16 @@ class MarkdownEditor(QTextEdit):
         if self._hovered_math_block is not None:
             self._hovered_math_block = None
             self.viewport().update()
-        if self._hovered_table_block is not None or self._hovered_table_action is not None or self._hovered_table_col is not None:
+        if (
+            self._hovered_table_block is not None
+            or self._hovered_table_action is not None
+            or self._hovered_table_col is not None
+            or self._hovered_table_edges
+        ):
             self._hovered_table_block = None
             self._hovered_table_action = None
             self._hovered_table_col = None
+            self._hovered_table_edges = {}
             self._table_col_handle_rect = None
             self.viewport().update()
         super().leaveEvent(event)
@@ -7057,7 +7094,7 @@ class EditorPanel(QWidget):
             h_pad = getattr(config.editor, "horizontal_padding", 36)
             scaled_h_pad = max(8, int(round(h_pad * ui_scale)))
             readable_line = bool(getattr(config.editor, "readable_line_length", True))
-            readable_width = int(getattr(config.editor, "readable_line_width", 760))
+            readable_width = max(860, int(getattr(config.editor, "readable_line_width", 860)))
             typo_sig = (scaled_font_size, eff_family, scaled_h_pad, readable_line, readable_width, ui_scale, pal.name)
             typo_changed = typo_sig != getattr(self, "_last_typo_sig", None)
 

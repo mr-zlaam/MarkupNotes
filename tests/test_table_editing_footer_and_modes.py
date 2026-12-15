@@ -153,20 +153,36 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
         self.assertIsNotNone(tbl_rect)
         assert tbl_rect is not None
 
-        # Simulate hover over table to show '+' buttons in paintEvent
-        move_ev = QMouseEvent(
-            QEvent.Type.MouseMove,
-            QPointF(tbl_rect.center()),
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.NoButton,
-            Qt.KeyboardModifier.NoModifier,
+        # Hovering the center of the table should NOT trigger edge '+' buttons or drag handle
+        ed.mouseMoveEvent(
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(tbl_rect.center()),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
         )
-        ed.mouseMoveEvent(move_ev)
         self.assertEqual(ed._hovered_table_block, tr.start_block)
+        ed.viewport().grab()
+        self.assertNotIn((tr.start_block, "add_col"), ed._table_action_rects)
+        self.assertNotIn((tr.start_block, "add_row"), ed._table_action_rects)
+        self.assertIsNone(ed._hovered_table_col)
+
+        # Hover near the right edge to reveal add_col '+' button
+        ed.mouseMoveEvent(
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(tbl_rect.right() - 4.0, tbl_rect.center().y()),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
         pix = ed.viewport().grab()
         self.assertFalse(pix.isNull())
         self.assertIn((tr.start_block, "add_col"), ed._table_action_rects)
-        self.assertIn((tr.start_block, "add_row"), ed._table_action_rects)
+        self.assertNotIn((tr.start_block, "add_row"), ed._table_action_rects)
 
         # Click add_col '+' button
         col_btn_center = ed._table_action_rects[(tr.start_block, "add_col")].center()
@@ -181,10 +197,21 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
         self.assertEqual(len(ed.highlighter.table_regions[0].headers), 3)
         self.assertIsNotNone(ed._table_cell_editor)
 
-        # Click add_row '+' button
+        # Hover near the bottom edge to reveal add_row '+' button and click it
         ed._close_table_cell_editor(commit=True)
-        ed._hovered_table_block = tr.start_block
+        tbl_rect = ed._get_table_rect(ed.highlighter.table_regions[0])
+        assert tbl_rect is not None
+        ed.mouseMoveEvent(
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(tbl_rect.center().x(), tbl_rect.bottom() - 4.0),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
         ed.viewport().grab()
+        self.assertIn((tr.start_block, "add_row"), ed._table_action_rects)
         row_btn_center = ed._table_action_rects[(tr.start_block, "add_row")].center()
         click_row = QMouseEvent(
             QEvent.Type.MouseButtonPress,

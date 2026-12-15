@@ -652,13 +652,13 @@ class ModernSettingsDialog(QDialog):
 
         # 3. Horizontal Padding
         width_spin = QSpinBox()
-        width_spin.setRange(480, 1400)
+        width_spin.setRange(860, 1400)
         width_spin.setSingleStep(20)
-        width_spin.setValue(getattr(cfg.editor, "readable_line_width", 760))
+        width_spin.setValue(max(860, getattr(cfg.editor, "readable_line_width", 860)))
         width_spin.setSuffix(" px")
         self._spin_boxes.append(width_spin)
         width_spin.valueChanged.connect(self._on_readable_line_width_changed)
-        r_width = SettingRow("Readable Line Width", "Maximum width of the centered editor text column (default 760 px)", width_spin)
+        r_width = SettingRow("Readable Line Width", "Maximum width of the centered editor text column (min 860 px)", width_spin)
         layout.addWidget(r_width)
         self.setting_rows.append(r_width)
 
