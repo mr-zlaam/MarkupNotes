@@ -64,6 +64,7 @@ from utils.icons import (
 from utils.image_engine import capture_blurred_backdrop
 from utils.paths import get_config_dir, get_default_notes_dir
 from utils.sorting import SORT_NAME_ASC, SORT_NAME_DESC, SORT_NEWEST, SORT_OLDEST, normalize_sort_order
+from utils.version import get_app_version
 from ui.theme import TOOLTIP_QSS
 
 
@@ -802,7 +803,7 @@ class ModernSettingsDialog(QDialog):
         scroll, layout = self._create_scroll_page()
 
         # 1. Application Info
-        self.version_lbl = QLabel("v0.2.0")
+        self.version_lbl = QLabel(f"v{get_app_version()}")
         r1 = SettingRow("Markup Notes Version", "Native high-performance Markdown note-taking app", self.version_lbl)
         layout.addWidget(r1)
         self.setting_rows.append(r1)
