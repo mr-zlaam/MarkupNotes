@@ -522,6 +522,67 @@ def create_badge_pixmap(
     return pixmap
 
 
+def create_brand_watermark_pixmap(
+    color: str = "#383842",
+    size: int = 96,
+) -> QPixmap:
+    """Render the Markup Notes S-curve + pen emblem as background-free monochrome vector art."""
+    pixmap = QPixmap(size * 2, size * 2)
+    pixmap.setDevicePixelRatio(2.0)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    s = float(size)
+    fill_color = QColor(color)
+
+    # 1. Left S-curve stroke (matching assets/markup-note.png)
+    s_path = QPainterPath()
+    s_path.moveTo(s * 0.295, s * 0.385)
+    s_path.cubicTo(s * 0.445, s * 0.375, s * 0.455, s * 0.515, s * 0.310, s * 0.530)
+    s_path.cubicTo(s * 0.175, s * 0.545, s * 0.175, s * 0.690, s * 0.325, s * 0.675)
+
+    pen = QPen(fill_color, s * 0.068, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(s_path)
+
+    # 2. Diagonal pen body + separated triangular nib (rotated -45 deg around center)
+    painter.save()
+    painter.translate(s * 0.60, s * 0.51)
+    painter.rotate(-45.0)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QBrush(fill_color))
+
+    # Rounded-top pen barrel
+    barrel = QPainterPath()
+    bw = s * 0.33
+    bh = s * 0.155
+    barrel.moveTo(-bw * 0.35, -bh * 0.5)
+    barrel.lineTo(bw * 0.48, -bh * 0.5)
+    barrel.quadTo(bw * 0.68, -bh * 0.5, bw * 0.68, 0.0)
+    barrel.quadTo(bw * 0.68, bh * 0.5, bw * 0.48, bh * 0.5)
+    barrel.lineTo(-bw * 0.35, bh * 0.5)
+    barrel.closeSubpath()
+    painter.drawPath(barrel)
+
+    # Separated triangular nib pointing left
+    nib = QPainterPath()
+    gap = s * 0.036
+    nib_base_x = -bw * 0.35 - gap
+    nib_tip_x = nib_base_x - s * 0.135
+    nib.moveTo(nib_base_x, -bh * 0.46)
+    nib.lineTo(nib_tip_x, -s * 0.014)
+    nib.quadTo(nib_tip_x - s * 0.015, 0.0, nib_tip_x, s * 0.014)
+    nib.lineTo(nib_base_x, bh * 0.46)
+    nib.closeSubpath()
+    painter.drawPath(nib)
+
+    painter.restore()
+    painter.end()
+    return pixmap
+
+
 def ensure_chevron_assets(target_dir: Optional[Path] = None) -> Tuple[Path, Path]:
     """Ensure crisp high-DPI vector chevron PNGs exist for QTreeWidget branch styling."""
     assets_dir = (

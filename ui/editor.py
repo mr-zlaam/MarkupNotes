@@ -67,6 +67,7 @@ from PyQt6.QtWidgets import (
     QTextEdit,
     QToolTip,
     QVBoxLayout,
+    QStackedWidget,
     QWidget,
 )
 
@@ -75,6 +76,7 @@ from ui.breadcrumb_bar import BreadcrumbBar
 from ui.context_menu import ModernContextMenu
 from ui.date_picker import ModernDatePickerDialog
 from ui.dialogs import ModernLinkDialog
+from ui.empty_state import EmptyStateWidget
 from ui.find_replace import FindReplaceBar
 from ui.highlighter import HR_RE, HTML_KBD_RE, LIST_RE, QUOTE_RE, MarkdownHighlighter
 from ui.image_lightbox import ImageLightboxOverlay
@@ -5799,6 +5801,7 @@ class EditorPanel(QWidget):
     delete_requested = pyqtSignal()
     expand_notes_requested = pyqtSignal()
     open_file_requested = pyqtSignal()
+    quick_open_requested = pyqtSignal()
     global_search_requested = pyqtSignal()
     outline_requested = pyqtSignal()
     backup_requested = pyqtSignal()
@@ -5943,11 +5946,22 @@ class EditorPanel(QWidget):
         self.breadcrumb_bar.folder_clicked.connect(self.folder_breadcrumb_clicked.emit)
         outer_layout.addWidget(self.breadcrumb_bar)
 
-        body_container = QWidget(parent=self)
-        layout = QVBoxLayout(body_container)
+        self._content_stack = QStackedWidget(parent=self)
+        self._body_container = QWidget(parent=self._content_stack)
+        layout = QVBoxLayout(self._body_container)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        outer_layout.addWidget(body_container, stretch=1)
+        self._content_stack.addWidget(self._body_container)
+
+        self.empty_state = EmptyStateWidget(parent=self._content_stack)
+        self.empty_state.new_note_requested.connect(self.tab_bar.new_tab_requested.emit)
+        self.empty_state.quick_open_requested.connect(self.quick_open_requested.emit)
+        self.empty_state.global_search_requested.connect(self.global_search_requested.emit)
+        self.empty_state.open_file_requested.connect(self.open_file_requested.emit)
+        self.empty_state.shortcuts_requested.connect(self._show_shortcuts_dialog)
+        self._content_stack.addWidget(self.empty_state)
+        self._content_stack.setCurrentWidget(self.empty_state)
+        outer_layout.addWidget(self._content_stack, stretch=1)
 
         # Editor canvas
         self.editor = MarkdownEditor(parent=self)
@@ -6090,6 +6104,18 @@ class EditorPanel(QWidget):
         footer_layout.addWidget(self._mode_pill)
         outer_layout.addWidget(self.editor_footer)
         self._apply_footer_styles()
+        self._set_empty_state_visible(True)
+
+    def _set_empty_state_visible(self, visible: bool) -> None:
+        """Toggle between the empty-tab welcome screen and the active note editor."""
+        if hasattr(self, "_content_stack"):
+            self._content_stack.setCurrentWidget(
+                self.empty_state if visible else self._body_container
+            )
+        if hasattr(self, "breadcrumb_bar") and visible:
+            self.breadcrumb_bar.setVisible(False)
+        if hasattr(self, "editor_footer"):
+            self.editor_footer.setVisible(not visible)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Reposition floating overlays when the editor panel is resized."""
@@ -6114,6 +6140,7 @@ class EditorPanel(QWidget):
     def show_deferred_large_note(self, note: Note) -> None:
         """Show an instant startup safeguard card instead of auto-loading a huge note."""
         self._load_generation_id += 1
+        self._set_empty_state_visible(False)
         self._current_note = note
         self._deferred_large_note = note
         self._pending_load_note = None
@@ -6698,9 +6725,11 @@ class EditorPanel(QWidget):
             self.editor.blockSignals(False)
             if hasattr(self, "breadcrumb_bar"):
                 self.breadcrumb_bar.set_path(None, self.editor._vault_root)
+            self._set_empty_state_visible(True)
             self.note_loaded.emit()
             return
 
+        self._set_empty_state_visible(False)
         if hasattr(self, "breadcrumb_bar"):
             self.breadcrumb_bar.set_path(note.path, self.editor._vault_root)
 
@@ -6806,6 +6835,7 @@ class EditorPanel(QWidget):
 
     def update_meta(self, note: Note) -> None:
         """Update only the metadata header without reloading the editor document."""
+        self._set_empty_state_visible(False)
         self._current_note = note
         self.editor._note_dir = note.path.parent
         if hasattr(self, "breadcrumb_bar"):
@@ -7113,6 +7143,8 @@ class EditorPanel(QWidget):
             self.editor.slash_palette.refresh_theme()
         if hasattr(self, "find_replace_bar") and hasattr(self.find_replace_bar, "refresh_theme"):
             self.find_replace_bar.refresh_theme()
+        if hasattr(self, "empty_state"):
+            self.empty_state.refresh_theme()
         self.editor.sticky_scroll.refresh_theme()
         self.editor.scroll_to_top_btn.update()
         self.editor.viewport().update()

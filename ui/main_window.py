@@ -234,6 +234,7 @@ class MainWindow(QMainWindow):
         self.editor.delete_requested.connect(self._on_delete_note)
         self.editor.expand_notes_requested.connect(self._toggle_notes_list)
         self.editor.open_file_requested.connect(self._on_open_file_dialog)
+        self.editor.quick_open_requested.connect(self._on_quick_open)
         self.editor.global_search_requested.connect(self._on_global_search)
         self.editor.outline_requested.connect(self.toggle_outline_panel)
         self.editor.backup_requested.connect(self.toggle_backup_panel)
