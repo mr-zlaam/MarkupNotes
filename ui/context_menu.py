@@ -50,7 +50,8 @@ class ModernContextMenu(QMenu):
                 if rect.isEmpty():
                     continue
 
-                is_selected = active_act == act
+                is_enabled = act.isEnabled()
+                is_selected = active_act == act and is_enabled
                 adj_rect = QRectF(rect).adjusted(1.0, 1.0, -1.0, -1.0)
 
                 # Clear background underneath and paint tinted pill
@@ -60,6 +61,10 @@ class ModernContextMenu(QMenu):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(bg_col)
                 painter.drawRoundedRect(adj_rect, 5.0, 5.0)
+
+                painter.save()
+                if not is_enabled:
+                    painter.setOpacity(0.42)
 
                 # Draw icon if present
                 x = rect.left() + 12
@@ -84,5 +89,6 @@ class ModernContextMenu(QMenu):
                     int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
                     act.text(),
                 )
+                painter.restore()
 
         painter.end()

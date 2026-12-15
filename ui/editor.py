@@ -139,6 +139,7 @@ from utils.icons import (
     create_search_icon,
     create_settings_icon,
     create_sidebar_toggle_icon,
+    create_trash_icon,
 )
 from utils.code_engine import (
     CodeCardSyntaxHighlighter,
@@ -370,9 +371,10 @@ class MarkdownEditor(QTextEdit):
         opt = self.document().defaultTextOption()
         opt.setTextDirection(Qt.LayoutDirection.LeftToRight)
         opt.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        opt.setWrapMode(QTextOption.WrapMode.WordWrap)
+        opt.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         self.document().setDefaultTextOption(opt)
-        self.setWordWrapMode(QTextOption.WrapMode.WordWrap)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         # Set base editor font in Python so QSyntaxHighlighter can freely scale headings
         base_font = QFont("Cantarell", 16)
@@ -548,6 +550,7 @@ class MarkdownEditor(QTextEdit):
         if hasattr(self, "highlighter"):
             self.highlighter.ui_scale = new_scale
         self._schedule_margin_update(full=True)
+        self.reset_horizontal_scroll()
         self.viewport().update()
 
     def _compute_effective_horizontal_padding(self) -> int:
@@ -594,6 +597,7 @@ class MarkdownEditor(QTextEdit):
         self.setTabStopDistance(float(metrics.horizontalAdvance(' ') * getattr(self, "_tab_size", 2)))
         self._refresh_editor_style()
         self._schedule_margin_update(full=True)
+        self.reset_horizontal_scroll()
         self.viewport().update()
 
     def zoom_in(self, step: int = 1) -> None:
@@ -623,6 +627,11 @@ class MarkdownEditor(QTextEdit):
         new_wrapped = not is_wrapped
         self.setLineWrapMode(
             QTextEdit.LineWrapMode.WidgetWidth if new_wrapped else QTextEdit.LineWrapMode.NoWrap
+        )
+        self.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            if new_wrapped
+            else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
         if new_wrapped and hasattr(self, "_transient_h_scrollbar"):
             self._transient_h_scrollbar.hide_immediately()
@@ -1555,22 +1564,25 @@ class MarkdownEditor(QTextEdit):
             font = self.font()
             fm = QFontMetricsF(font)
             scale = getattr(self, "ui_scale", 1.0)
-            active_bn = self.highlighter.active_block_number
+            view_mode = getattr(self, "view_mode", "live")
+            is_source_mode = view_mode == "source"
+            active_bn = -1 if view_mode == "read" else self.highlighter.active_block_number
 
             inactive_code_blocks: dict[int, tuple[float, bool]] = {}
             header_h = round(28.0 * scale)
             line_h = round(22.0 * scale)
             top_pad = round(8.0 * scale)
             bot_pad = round(16.0 * scale)
-            for cr in self.highlighter.code_regions:
-                if not (cr.start_block <= active_bn <= cr.end_block):
-                    inactive_code_blocks[cr.start_block] = (float(header_h + top_pad), True)
-                    for b_num in range(cr.start_block + 1, cr.end_block):
-                        inactive_code_blocks[b_num] = (float(line_h), True)
-                    inactive_code_blocks[cr.end_block] = (float(bot_pad + round(9.0 * scale)), True)
+            if not is_source_mode:
+                for cr in self.highlighter.code_regions:
+                    if not (cr.start_block <= active_bn <= cr.end_block):
+                        inactive_code_blocks[cr.start_block] = (float(header_h + top_pad), True)
+                        for b_num in range(cr.start_block + 1, cr.end_block):
+                            inactive_code_blocks[b_num] = (float(line_h), True)
+                        inactive_code_blocks[cr.end_block] = (float(bot_pad + round(9.0 * scale)), True)
 
             inactive_video_blocks: dict[int, tuple[float, bool]] = {}
-            if self.highlighter.video_regions:
+            if not is_source_mode and self.highlighter.video_regions:
                 avail_w = max(200.0, float(self.viewport().width() - round(24.0 * scale)))
                 _, card_h = get_video_card_dimensions(avail_w, ui_scale=scale)
                 card_h_with_margin = card_h + round(12.0 * scale)
@@ -1585,7 +1597,7 @@ class MarkdownEditor(QTextEdit):
                                 inactive_video_blocks[b_num] = (per_block_h, True)
 
             inactive_image_blocks: dict[int, tuple[float, bool]] = {}
-            if self.highlighter.image_regions:
+            if not is_source_mode and self.highlighter.image_regions:
                 avail_w = max(200.0, float(self.viewport().width() - round(24.0 * scale)))
                 for ir in self.highlighter.image_regions:
                     if not (ir.start_block <= active_bn <= ir.end_block):
@@ -1628,6 +1640,18 @@ class MarkdownEditor(QTextEdit):
                 if b.userState() != 1:
                     target_margin, target_indent = calculate_block_hanging_indent(
                         text, font, ui_scale=scale, fm=fm
+                    )
+                elif text.lstrip().startswith(">"):
+                    # Keep blockquote margin on fenced code lines nested inside blockquotes
+                    quote_prefix = text[: len(text) - len(text.lstrip())]
+                    rest = text[len(quote_prefix):]
+                    for ch in rest:
+                        if ch in (">", " "):
+                            quote_prefix += ch
+                        else:
+                            break
+                    target_margin, target_indent = calculate_block_hanging_indent(
+                        quote_prefix, font, ui_scale=scale, fm=fm
                     )
 
                 if b_num in inactive_code_blocks:
@@ -1711,11 +1735,11 @@ class MarkdownEditor(QTextEdit):
         if (
             opt.textDirection() != Qt.LayoutDirection.LeftToRight
             or opt.alignment() != Qt.AlignmentFlag.AlignLeft
-            or opt.wrapMode() != QTextOption.WrapMode.WordWrap
+            or opt.wrapMode() != QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere
         ):
             opt.setTextDirection(Qt.LayoutDirection.LeftToRight)
             opt.setAlignment(Qt.AlignmentFlag.AlignLeft)
-            opt.setWrapMode(QTextOption.WrapMode.WordWrap)
+            opt.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
             doc.setDefaultTextOption(opt)
         target_font = self.font()
         if doc.defaultFont() != target_font:
@@ -2057,6 +2081,10 @@ class MarkdownEditor(QTextEdit):
 
         orig_cur = self.textCursor()
         orig_pos = orig_cur.position()
+        orig_block_end = block.position() + len(block.text())
+        delta_len = len(updated_line) - len(block.text())
+        saved_scroll = self.verticalScrollBar().value()
+
         edit_cur = QTextCursor(block)
         edit_cur.movePosition(QTextCursor.MoveOperation.StartOfBlock)
         edit_cur.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
@@ -2066,11 +2094,14 @@ class MarkdownEditor(QTextEdit):
         finally:
             edit_cur.endEditBlock()
 
-        # Keep user's caret position untouched so the image stays in rendered preview mode
+        # Keep user's caret position and viewport scroll untouched so resizing never jumps the page
+        new_pos = orig_pos + delta_len if orig_pos > orig_block_end else orig_pos
         doc_len = max(0, self.document().characterCount() - 1)
         restored = QTextCursor(self.document())
-        restored.setPosition(max(0, min(doc_len, orig_pos)))
+        restored.setPosition(max(0, min(doc_len, new_pos)))
         self.setTextCursor(restored)
+        self.verticalScrollBar().setValue(saved_scroll)
+        QTimer.singleShot(0, lambda s=saved_scroll: self.verticalScrollBar().setValue(s))
         self._schedule_margin_update(blocks={block_num})
         return True
 
@@ -4202,7 +4233,9 @@ class MarkdownEditor(QTextEdit):
         self.setReadOnly(mode == "read")
         if self._title_widget is not None:
             self._title_widget.setReadOnly(mode == "read")
-        self._schedule_margin_update(full=True)
+        self._dirty_margin_blocks = None
+        self._update_block_margins()
+        self.reset_horizontal_scroll()
         self.viewport().update()
 
     def _ensure_table_cell_editor(self) -> QLineEdit:
@@ -4410,6 +4443,7 @@ class MarkdownEditor(QTextEdit):
         self.highlighter.refresh_regions()
         self.highlighter.rehighlight()
         self._schedule_margin_update(full=True)
+        self.reset_horizontal_scroll()
         self.viewport().update()
         return next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
 
@@ -4428,7 +4462,8 @@ class MarkdownEditor(QTextEdit):
         act_row_below.triggered.connect(
             lambda: self._apply_table_lines_edit(tr_start, lambda ls: insert_table_row(ls, (body_row_idx + 1) if row_idx >= 1 else 0))
         )
-        act_del_row = menu.addAction("Delete Row")
+        act_del_row = menu.addAction(create_trash_icon("#ff453a", size=14), "Delete Row")
+        act_del_row.setProperty("is_destructive", True)
         act_del_row.setEnabled(row_idx >= 1 and len(tr.rows) > 0)
         act_del_row.triggered.connect(
             lambda: self._apply_table_lines_edit(tr_start, lambda ls: delete_table_row(ls, body_row_idx))
@@ -4448,7 +4483,8 @@ class MarkdownEditor(QTextEdit):
         act_dup_col.triggered.connect(
             lambda: self._apply_table_lines_edit(tr_start, lambda ls: duplicate_table_column(ls, col_idx))
         )
-        act_del_col = menu.addAction("Delete Column")
+        act_del_col = menu.addAction(create_trash_icon("#ff453a", size=14), "Delete Column")
+        act_del_col.setProperty("is_destructive", True)
         act_del_col.setEnabled(num_cols > 1)
         act_del_col.triggered.connect(
             lambda: self._apply_table_lines_edit(tr_start, lambda ls: delete_table_column(ls, col_idx))
@@ -4494,6 +4530,7 @@ class MarkdownEditor(QTextEdit):
         self.highlighter.refresh_regions()
         self.highlighter.rehighlight()
         self._schedule_margin_update(full=True)
+        self.reset_horizontal_scroll()
         self.viewport().update()
 
         updated_tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
@@ -4531,6 +4568,7 @@ class MarkdownEditor(QTextEdit):
         self.highlighter.refresh_regions()
         self.highlighter.rehighlight()
         self._schedule_margin_update(full=True)
+        self.reset_horizontal_scroll()
         self.viewport().update()
 
         updated_tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
@@ -5960,7 +5998,7 @@ class EditorPanel(QWidget):
         self.empty_state.open_file_requested.connect(self.open_file_requested.emit)
         self.empty_state.shortcuts_requested.connect(self._show_shortcuts_dialog)
         self._content_stack.addWidget(self.empty_state)
-        self._content_stack.setCurrentWidget(self.empty_state)
+        self._content_stack.setCurrentWidget(self._body_container)
         outer_layout.addWidget(self._content_stack, stretch=1)
 
         # Editor canvas
@@ -6104,7 +6142,6 @@ class EditorPanel(QWidget):
         footer_layout.addWidget(self._mode_pill)
         outer_layout.addWidget(self.editor_footer)
         self._apply_footer_styles()
-        self._set_empty_state_visible(True)
 
     def _set_empty_state_visible(self, visible: bool) -> None:
         """Toggle between the empty-tab welcome screen and the active note editor."""
@@ -7077,6 +7114,13 @@ class EditorPanel(QWidget):
                 self.editor.reset_horizontal_scroll()
                 if config.editor.word_wrap and hasattr(self.editor, "_transient_h_scrollbar"):
                     self.editor._transient_h_scrollbar.hide_immediately()
+            h_pol = (
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                if config.editor.word_wrap
+                else Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            )
+            if self.editor.horizontalScrollBarPolicy() != h_pol:
+                self.editor.setHorizontalScrollBarPolicy(h_pol)
 
             if typo_changed or self.editor._tab_size != config.editor.tab_size:
                 metrics = self.editor.fontMetrics()

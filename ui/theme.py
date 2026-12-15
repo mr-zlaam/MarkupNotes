@@ -563,18 +563,18 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
 QScrollBar:horizontal {{
     border: none;
     background: transparent;
-    height: 8px;
+    height: 5px;
     margin: 0;
 }}
 
 QScrollBar::handle:horizontal {{
-    background: {p.bg_scrollbar};
+    background: rgba(128, 128, 140, 0.22);
     min-width: 24px;
-    border-radius: 4px;
+    border-radius: 2px;
 }}
 
 QScrollBar::handle:horizontal:hover {{
-    background: {p.bg_scrollbar_hover};
+    background: rgba(128, 128, 140, 0.42);
 }}
 
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{

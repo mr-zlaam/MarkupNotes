@@ -657,7 +657,10 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 tall_fmt = QTextCharFormat()
                 tall_fmt.setFontPointSize(pt_size)
                 tall_fmt.setForeground(QColor(0, 0, 0, 0))
-                self.setFormat(0, len(text), tall_fmt)
+                if text:
+                    self._format(text, 0, 1, tall_fmt)
+                    if len(text) > 1:
+                        self._format(text, 1, len(text) - 1, self.hidden_format)
                 return
 
             if mode == "active_table":
@@ -676,7 +679,12 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 tall_fmt = QTextCharFormat()
                 tall_fmt.setFontPointSize(pt_size)
                 tall_fmt.setForeground(QColor(0, 0, 0, 0))
-                self.setFormat(0, max(1, len(text)), tall_fmt)
+                if text:
+                    self._format(text, 0, 1, tall_fmt)
+                    if len(text) > 1:
+                        self._format(text, 1, len(text) - 1, self.hidden_format)
+                else:
+                    self.setFormat(0, 1, tall_fmt)
                 return
 
             if mode in ("active_video", "active_image"):
