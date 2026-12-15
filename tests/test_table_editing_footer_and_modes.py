@@ -1,0 +1,238 @@
+"""Tests for MS Word-style table cell editing, Backspace table delete, footer counts, and editor modes."""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtGui import QKeyEvent, QMouseEvent, QTextCursor
+from PyQt6.QtWidgets import QApplication
+
+from ui.editor import EditorPanel
+from utils.table import get_table_cell_at_pos, split_table_cells, update_table_cell_line
+
+
+class TestTableEditingFooterAndModes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication(sys.argv)
+
+    def test_update_table_cell_line_replaces_only_target_cell(self) -> None:
+        line = "| Python | Multi-paradigm | Dynamic |"
+        updated = update_table_cell_line(line, 1, "Functional", 3)
+        self.assertEqual(split_table_cells(updated), ["Python", "Functional", "Dynamic"])
+
+    def test_double_click_table_cell_opens_inline_editor_and_commits(self) -> None:
+        widget = EditorPanel()
+        widget.resize(700, 420)
+        widget.show()
+        ed = widget.editor
+        ed.setPlainText("| Name | Role |\n| --- | --- |\n| Alice | Dev |\n\nAfter")
+        ed.highlighter.refresh_regions()
+        ed.highlighter.rehighlight()
+        QApplication.processEvents()
+
+        self.assertEqual(len(ed.highlighter.table_regions), 1)
+        tr = ed.highlighter.table_regions[0]
+        tbl_rect = ed._get_table_rect(tr)
+        self.assertIsNotNone(tbl_rect)
+        assert tbl_rect is not None
+
+        # Click inside row 1, col 1 ("Dev")
+        hit = get_table_cell_at_pos(
+            tbl_rect.left() + tbl_rect.width() * 0.75,
+            tbl_rect.top() + tbl_rect.height() * 0.75,
+            tbl_rect,
+            tr,
+            ed.font(),
+        )
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        cell_center = hit[3].center()
+
+        dbl = QMouseEvent(
+            QEvent.Type.MouseButtonDblClick,
+            QPointF(cell_center),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        ed.mouseDoubleClickEvent(dbl)
+        self.assertIsNotNone(ed._table_cell_editor)
+        assert ed._table_cell_editor is not None
+        self.assertTrue(ed._table_cell_editor.isVisible())
+        self.assertEqual(ed._table_cell_editor.text(), "Dev")
+
+        # Table must stay in inactive_table (drawn) mode, never broken into raw pipes
+        self.assertEqual(ed.highlighter._block_modes[tr.start_block][0], "inactive_table")
+
+        ed._table_cell_editor.setText("Lead")
+        ed._close_table_cell_editor(commit=True)
+        self.assertIn("| Alice | Lead |", ed.document().findBlockByNumber(2).text())
+
+        widget.deleteLater()
+
+    def test_backspace_after_table_deletes_whole_table_with_undo(self) -> None:
+        widget = EditorPanel()
+        ed = widget.editor
+        ed.setPlainText("Intro\n| A | B |\n| --- | --- |\n| 1 | 2 |\n")
+        ed.highlighter.refresh_regions()
+        ed.highlighter.rehighlight()
+
+        self.assertEqual(len(ed.highlighter.table_regions), 1)
+        tr = ed.highlighter.table_regions[0]
+        after_blk = ed.document().findBlockByNumber(tr.end_block + 1)
+        self.assertTrue(after_blk.isValid())
+
+        cur = QTextCursor(after_blk)
+        cur.setPosition(after_blk.position())
+        ed.setTextCursor(cur)
+
+        bs = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier)
+        ed.keyPressEvent(bs)
+
+        self.assertNotIn("| A | B |", ed.toPlainText())
+        self.assertIn("Intro", ed.toPlainText())
+
+        ed.undo()
+        self.assertIn("| A | B |", ed.toPlainText())
+        self.assertIn("| 1 | 2 |", ed.toPlainText())
+
+        widget.deleteLater()
+
+    def test_footer_displays_words_and_characters_and_switches_modes(self) -> None:
+        widget = EditorPanel()
+        ed = widget.editor
+        ed.setPlainText("Hello world!")
+        widget._update_word_count()
+        self.assertEqual(widget.word_count_label.text(), "2 words  ·  12 characters")
+
+        # Default live mode
+        self.assertEqual(ed.view_mode, "live")
+        self.assertFalse(ed.isReadOnly())
+        self.assertFalse(widget.title_edit.isReadOnly())
+
+        # Source mode
+        widget.set_view_mode("source")
+        self.assertEqual(ed.view_mode, "source")
+        self.assertEqual(ed.highlighter.view_mode, "source")
+        self.assertFalse(ed.isReadOnly())
+        self.assertTrue(widget._mode_buttons["source"].isChecked())
+
+        # Read mode
+        widget.set_view_mode("read")
+        self.assertEqual(ed.view_mode, "read")
+        self.assertEqual(ed.highlighter.view_mode, "read")
+        self.assertTrue(ed.isReadOnly())
+        self.assertTrue(widget.title_edit.isReadOnly())
+        self.assertTrue(widget._mode_buttons["read"].isChecked())
+
+        # Back to live mode
+        widget.set_view_mode("live")
+        self.assertFalse(ed.isReadOnly())
+        self.assertFalse(widget.title_edit.isReadOnly())
+
+        widget.deleteLater()
+
+    def test_hover_add_column_and_add_row_buttons(self) -> None:
+        widget = EditorPanel()
+        widget.resize(700, 420)
+        widget.show()
+        ed = widget.editor
+        ed.setPlainText("| A | B |\n| --- | --- |\n| 1 | 2 |\n")
+        ed.highlighter.refresh_regions()
+        ed.highlighter.rehighlight()
+        QApplication.processEvents()
+
+        tr = ed.highlighter.table_regions[0]
+        tbl_rect = ed._get_table_rect(tr)
+        self.assertIsNotNone(tbl_rect)
+        assert tbl_rect is not None
+
+        # Simulate hover over table to show '+' buttons in paintEvent
+        move_ev = QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(tbl_rect.center()),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        ed.mouseMoveEvent(move_ev)
+        self.assertEqual(ed._hovered_table_block, tr.start_block)
+        pix = ed.viewport().grab()
+        self.assertFalse(pix.isNull())
+        self.assertIn((tr.start_block, "add_col"), ed._table_action_rects)
+        self.assertIn((tr.start_block, "add_row"), ed._table_action_rects)
+
+        # Click add_col '+' button
+        col_btn_center = ed._table_action_rects[(tr.start_block, "add_col")].center()
+        click_col = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            QPointF(col_btn_center),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        ed.mousePressEvent(click_col)
+        self.assertEqual(len(ed.highlighter.table_regions[0].headers), 3)
+        self.assertIsNotNone(ed._table_cell_editor)
+
+        # Click add_row '+' button
+        ed._close_table_cell_editor(commit=True)
+        ed._hovered_table_block = tr.start_block
+        ed.viewport().grab()
+        row_btn_center = ed._table_action_rects[(tr.start_block, "add_row")].center()
+        click_row = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            QPointF(row_btn_center),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        ed.mousePressEvent(click_row)
+        self.assertEqual(len(ed.highlighter.table_regions[0].rows), 2)
+
+        widget.deleteLater()
+
+    def test_undo_redo_with_emojis_and_broken_table_syntax(self) -> None:
+        widget = EditorPanel()
+        ed = widget.editor
+        original = "Stress Test 🚀\n| Feature | Status |\n| --- | --- |\n| LaTeX | 🧪 Testing |\n"
+        ed.setPlainText(original)
+        ed.highlighter.refresh_regions()
+        ed.highlighter.rehighlight()
+        self.assertEqual(len(ed.highlighter.table_regions), 1)
+
+        # Break table separator syntax in Source mode
+        widget.set_view_mode("source")
+        sep_blk = ed.document().findBlockByNumber(2)
+        c = QTextCursor(sep_blk)
+        c.select(QTextCursor.SelectionType.LineUnderCursor)
+        c.insertText("broken separator")
+        self.assertEqual(len(ed.highlighter.table_regions), 0)
+
+        # Undo must restore exact table syntax and TableRegion without emoji offset corruption
+        ed.undo()
+        self.assertEqual(ed.toPlainText(), original)
+        self.assertEqual(len(ed.highlighter.table_regions), 1)
+
+        # Redo must cleanly re-apply the edit
+        ed.redo()
+        self.assertIn("broken separator", ed.toPlainText())
+        self.assertEqual(len(ed.highlighter.table_regions), 0)
+
+        # Undo back to valid table and switch to Live Preview
+        ed.undo()
+        widget.set_view_mode("live")
+        self.assertEqual(ed.toPlainText(), original)
+        self.assertEqual(len(ed.highlighter.table_regions), 1)
+
+        widget.deleteLater()
+
+
+if __name__ == "__main__":
+    unittest.main()

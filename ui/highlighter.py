@@ -117,6 +117,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.date_blocks: Dict[int, date] = {}
         self._block_modes: Dict[int, Tuple[str, int]] = {}
         self._ui_scale: float = 1.0
+        self.view_mode: str = "live"  # "live", "source", or "read"
         self._init_formats()
 
     @property
@@ -366,9 +367,13 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         old_modes = dict(self._block_modes)
         new_modes: Dict[int, Tuple[str, int]] = {}
 
-        # 1. Tables
+        mode = getattr(self, "view_mode", "live")
+        force_active = mode == "source"
+        force_inactive = mode == "read"
+
+        # 1. Tables (in live and read modes, tables always stay rendered; source mode shows raw pipes)
         for tr in self.table_regions:
-            active_in_table = tr.start_block <= self.active_block_number <= tr.end_block
+            active_in_table = force_active
             if active_in_table:
                 for b in range(tr.start_block, tr.end_block + 1):
                     new_modes[b] = ("active_table", 12)
@@ -382,7 +387,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
 
         # 2. Display Math ($$ ... $$)
         for mr in self.math_regions:
-            active_in_math = mr.start_block <= self.active_block_number <= mr.end_block
+            active_in_math = force_active or (
+                not force_inactive and (mr.start_block <= self.active_block_number <= mr.end_block)
+            )
             if active_in_math:
                 for b in range(mr.start_block, mr.end_block + 1):
                     new_modes[b] = ("active_math", 12)
@@ -401,7 +408,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
 
         # 3. Mermaid Diagrams (```mermaid ... ```)
         for mmd in self.mermaid_regions:
-            active_in_mmd = mmd.start_block <= self.active_block_number <= mmd.end_block
+            active_in_mmd = force_active or (
+                not force_inactive and (mmd.start_block <= self.active_block_number <= mmd.end_block)
+            )
             if active_in_mmd:
                 for b in range(mmd.start_block, mmd.end_block + 1):
                     new_modes[b] = ("active_mermaid", 12)
@@ -423,7 +432,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         fence_pt = max(10, int(round(16 * scale)))
         body_pt = max(8, int(round(14 * scale)))
         for cr in self.code_regions:
-            active_in_code = cr.start_block <= self.active_block_number <= cr.end_block
+            active_in_code = force_active or (
+                not force_inactive and (cr.start_block <= self.active_block_number <= cr.end_block)
+            )
             if active_in_code:
                 for b in range(cr.start_block, cr.end_block + 1):
                     new_modes[b] = ("active_code", body_pt)
@@ -434,15 +445,18 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     new_modes[b] = ("inactive_code", body_pt)
                 new_modes[cr.end_block] = ("inactive_code", fence_pt)
 
-        # 5. Date Cards (@date(...)) — keep card formatted even when caret is on this line
-        date_pt = max(18, int(round(30 * scale)))
-        for bn in self.date_blocks:
-            new_modes[bn] = ("inactive_date", date_pt)
+        # 5. Date Cards (@date(...)) — keep card formatted even when caret is on this line (unless in source mode)
+        if not force_active:
+            date_pt = max(18, int(round(30 * scale)))
+            for bn in self.date_blocks:
+                new_modes[bn] = ("inactive_date", date_pt)
 
         # 6. YouTube Video Cards (Standalone URLs & <iframe>)
         video_pt = max(10, int(round(14 * scale)))
         for vr in self.video_regions:
-            active_in_video = vr.start_block <= self.active_block_number <= vr.end_block
+            active_in_video = force_active or (
+                not force_inactive and (vr.start_block <= self.active_block_number <= vr.end_block)
+            )
             if active_in_video:
                 for b in range(vr.start_block, vr.end_block + 1):
                     new_modes[b] = ("active_video", 12)
@@ -453,7 +467,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         # 7. Markdown Image Previews (![alt](path))
         image_pt = max(10, int(round(14 * scale)))
         for ir in self.image_regions:
-            active_in_image = ir.start_block <= self.active_block_number <= ir.end_block
+            active_in_image = force_active or (
+                not force_inactive and (ir.start_block <= self.active_block_number <= ir.end_block)
+            )
             if active_in_image:
                 for b in range(ir.start_block, ir.end_block + 1):
                     new_modes[b] = ("active_image", 12)
@@ -615,8 +631,16 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     def highlightBlock(self, text: str) -> None:
         """Apply cursor-aware Obsidian-style highlighting to the current block."""
         block_num = self.currentBlock().blockNumber()
-        is_active = block_num == self.active_block_number
-        cursor_pos = self.cursor_pos_in_block if is_active else -1
+        view_mode = getattr(self, "view_mode", "live")
+        if view_mode == "source":
+            is_active = True
+            cursor_pos = 0
+        elif view_mode == "read":
+            is_active = False
+            cursor_pos = -1
+        else:
+            is_active = block_num == self.active_block_number
+            cursor_pos = self.cursor_pos_in_block if is_active else -1
 
         # 0. Check multi-line region overrides (Tables, Display Math, Mermaid)
         if block_num in self._block_modes:
@@ -1221,7 +1245,10 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         base_point_size: Optional[int],
     ) -> None:
         """Style opening and closing inline markdown delimiters."""
-        should_reveal = is_active and (start <= self.cursor_pos_in_block <= end)
+        should_reveal = (
+            getattr(self, "view_mode", "live") == "source"
+            or (is_active and (start <= self.cursor_pos_in_block <= end))
+        )
         if should_reveal:
             m_fmt = QTextCharFormat(self.marker_format)
             if base_point_size:

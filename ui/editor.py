@@ -168,9 +168,12 @@ from utils.mermaid_engine import (
 )
 from utils.table import (
     TableRegion,
+    append_table_column,
     create_empty_table_row,
     find_next_cell_pos,
     find_prev_cell_pos,
+    get_table_cell_at_pos,
+    get_table_cell_geometry,
     get_table_column_widths,
     get_table_scrollbar_geometry,
     is_empty_table_row,
@@ -178,6 +181,7 @@ from utils.table import (
     is_table_separator,
     render_table,
     split_table_cells,
+    update_table_cell_line,
 )
 
 
@@ -382,6 +386,15 @@ class MarkdownEditor(QTextEdit):
         self._image_resize_drag: Optional[tuple[int, float, float, float]] = None  # (block, start_x, start_w, live_w)
         self._image_lightbox: Optional[ImageLightboxOverlay] = None
         RemoteImageCacheManager.instance().image_ready.connect(self._on_remote_image_ready)
+
+        # Editor display mode ("live", "source", "read") and inline table cell editor
+        self.view_mode: str = "live"
+        self._table_cell_editor: Optional[QLineEdit] = None
+        self._active_table_cell: Optional[tuple[int, int, int, int, int, str]] = None  # (tr_start, row_idx, blk_num, col_idx, total_cols, orig_text)
+        self._committing_table_cell: bool = False
+        self._hovered_table_block: Optional[int] = None
+        self._hovered_table_action: Optional[tuple[int, str]] = None
+        self._table_action_rects: dict[tuple[int, str], QRectF] = {}
 
         # Floating text format bubble toolbar (Notion-style inline formatting)
         self.format_toolbar = SelectionFormatToolbar(self)
@@ -1716,17 +1729,21 @@ class MarkdownEditor(QTextEdit):
 
     def undo(self) -> None:
         """Restore the previous plain-text state and exact cursor/selection without layout pollution."""
+        self._close_table_cell_editor(commit=True)
+        pre_text = self.undo_manager.current_text
         step = self.undo_manager.undo()
         if step is not None:
-            self._apply_history_step(step)
+            self._apply_history_step(step, pre_text=pre_text)
 
     def redo(self) -> None:
         """Re-apply the next undone plain-text state and exact cursor/selection."""
+        self._close_table_cell_editor(commit=True)
+        pre_text = self.undo_manager.current_text
         step = self.undo_manager.redo()
         if step is not None:
-            self._apply_history_step(step)
+            self._apply_history_step(step, pre_text=pre_text)
 
-    def _apply_history_step(self, step: Tuple[int, int, str, int, int]) -> None:
+    def _apply_history_step(self, step: Tuple[int, int, str, int, int], pre_text: str = "") -> None:
         """Apply a reversible plain-text delta to QTextDocument and refresh margins and highlights."""
         replace_start, replace_end, replacement, target_anchor, target_pos = step
         self._margin_timer.stop()
@@ -1734,11 +1751,20 @@ class MarkdownEditor(QTextEdit):
         try:
             doc = self.document()
             old_block_count = self._last_block_count
+
+            # PlainTextUndoManager tracks Python str offsets; convert to Qt UTF-16 offsets when non-ASCII exists
+            if pre_text and not pre_text.isascii():
+                u16_start = len(pre_text[:replace_start].encode("utf-16-le")) // 2
+                u16_end = len(pre_text[:replace_end].encode("utf-16-le")) // 2
+            else:
+                u16_start = replace_start
+                u16_end = replace_end
+
             edit_c = QTextCursor(doc)
-            edit_c.setPosition(replace_start)
+            edit_c.setPosition(u16_start)
             replaced_text = ""
-            if replace_end > replace_start:
-                edit_c.setPosition(replace_end, QTextCursor.MoveMode.KeepAnchor)
+            if u16_end > u16_start:
+                edit_c.setPosition(u16_end, QTextCursor.MoveMode.KeepAnchor)
                 replaced_text = edit_c.selectedText().replace("\u2029", "\n")
             edit_c.insertText(replacement)
 
@@ -1778,8 +1804,9 @@ class MarkdownEditor(QTextEdit):
                 self._region_timer.stop()
                 changed = self.highlighter.refresh_regions()
 
-            b_start = doc.findBlock(min(replace_start, doc_len))
-            b_end = doc.findBlock(min(replace_start + len(replacement), doc_len))
+            u16_rep_len = len(replacement) if replacement.isascii() else (len(replacement.encode("utf-16-le")) // 2)
+            b_start = doc.findBlock(min(u16_start, doc_len))
+            b_end = doc.findBlock(min(u16_start + u16_rep_len, doc_len))
             shifted_fixed = self._shift_fixed_height_blocks(
                 b_start.blockNumber() if b_start.isValid() else b_cur.blockNumber(),
                 signed_delta,
@@ -1802,11 +1829,14 @@ class MarkdownEditor(QTextEdit):
             self._update_block_margins()
             self._margin_timer.stop()
 
-            for b_num in changed:
+            rehighlight_set = set(changed)
+            if b_start.isValid() and b_end.isValid():
+                rehighlight_set.update(range(b_start.blockNumber(), b_end.blockNumber() + 1))
+            for b_num in rehighlight_set:
                 b = doc.findBlockByNumber(b_num)
                 if b.isValid():
                     self.highlighter.rehighlightBlock(b)
-            if b_cur.isValid():
+            if b_cur.isValid() and b_cur.blockNumber() not in rehighlight_set:
                 self.highlighter.rehighlightBlock(b_cur)
             self.ensureCursorVisible()
             self.viewport().update()
@@ -2353,7 +2383,8 @@ class MarkdownEditor(QTextEdit):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
-        active_bn = self.highlighter.active_block_number
+        view_mode = getattr(self, "view_mode", "live")
+        active_bn = -1 if view_mode == "read" else self.highlighter.active_block_number
         vp_height = self.viewport().height()
         vp_width = self.viewport().width()
         pal = get_active_palette()
@@ -2386,11 +2417,16 @@ class MarkdownEditor(QTextEdit):
         sel_bg_color = QColor(get_active_palette().selection_bg)
 
         self._rendered_block_rects.clear()
+        self._table_action_rects.clear()
+        if view_mode == "source":
+            self._image_card_rects.clear()
+            self._video_card_rects.clear()
+            self._date_card_rects.clear()
+            painter.end()
+            return
 
-        # 1. Render Inactive Tables
+        # 1. Render Tables (always rendered in live and read modes for MS Word-style cell editing)
         for tr in self.highlighter.table_regions:
-            if tr.start_block <= active_bn <= tr.end_block:
-                continue  # Active editing mode for this table
             b_top = self.document().findBlockByNumber(tr.start_block)
             b_bot = self.document().findBlockByNumber(tr.end_block)
             if not (b_top.isValid() and b_bot.isValid()):
@@ -2414,6 +2450,24 @@ class MarkdownEditor(QTextEdit):
                 painter.setBrush(QBrush(QColor(38, 79, 135, 120)))
                 painter.drawRoundedRect(table_rect, 6.0, 6.0)
                 painter.restore()
+
+            if view_mode == "live" and self._hovered_table_block == tr.start_block:
+                col_btn, row_btn = self._get_table_add_button_rects(table_rect)
+                self._table_action_rects[(tr.start_block, "add_col")] = col_btn
+                self._table_action_rects[(tr.start_block, "add_row")] = row_btn
+                for act_name, b_rect in (("add_col", col_btn), ("add_row", row_btn)):
+                    is_act_hover = self._hovered_table_action == (tr.start_block, act_name)
+                    painter.save()
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    painter.setPen(QPen(QColor(pal.accent if is_act_hover else pal.border_strong), 1.1))
+                    painter.setBrush(QBrush(QColor(pal.accent if is_act_hover else pal.bg_surface)))
+                    painter.drawRoundedRect(b_rect, 5.0, 5.0)
+                    painter.setPen(QPen(QColor("#ffffff" if is_act_hover else pal.text_secondary), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    cx, cy = b_rect.center().x(), b_rect.center().y()
+                    arm = 4.0
+                    painter.drawLine(QPointF(cx - arm, cy), QPointF(cx + arm, cy))
+                    painter.drawLine(QPointF(cx, cy - arm), QPointF(cx, cy + arm))
+                    painter.restore()
 
         # 2. Render Inactive Display Math ($$ ... $$)
         if self.render_latex:
@@ -3405,6 +3459,35 @@ class MarkdownEditor(QTextEdit):
         if old_hovered_edit is not None:
             self.viewport().update()
 
+        # Check if hovering over table add-column / add-row '+' buttons or table body
+        old_hovered_tbl = self._hovered_table_block
+        old_hovered_act = self._hovered_table_action
+        new_hovered_tbl: Optional[int] = None
+        new_hovered_act: Optional[tuple[int, str]] = None
+        if getattr(self, "view_mode", "live") == "live":
+            for (tr_s, act_name), act_rect in list(self._table_action_rects.items()):
+                if act_rect.contains(pos):
+                    new_hovered_tbl = tr_s
+                    new_hovered_act = (tr_s, act_name)
+                    break
+            if new_hovered_tbl is None:
+                for tr in self.highlighter.table_regions:
+                    tbl_rect = self._get_table_rect(tr)
+                    if tbl_rect is not None and tbl_rect.adjusted(0.0, 0.0, 26.0, 24.0).contains(pos):
+                        new_hovered_tbl = tr.start_block
+                        break
+
+        self._hovered_table_block = new_hovered_tbl
+        self._hovered_table_action = new_hovered_act
+        if old_hovered_tbl != new_hovered_tbl or old_hovered_act != new_hovered_act:
+            self.viewport().update()
+
+        if new_hovered_act is not None:
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+            tip = "Add column" if new_hovered_act[1] == "add_col" else "Add row"
+            QToolTip.showText(event.globalPosition().toPoint(), tip, self.viewport())
+            return
+
         # Check if hovering over table scrollbar
         for tr in self.highlighter.table_regions:
             if not (tr.start_block <= active_bn <= tr.end_block):
@@ -3635,27 +3718,46 @@ class MarkdownEditor(QTextEdit):
                                 self._scrollbar_drag = ("code", cr.start_block, pos.x(), cur_s, max_s, track_r.width(), thumb_r.width())
                                 return
 
-            # 4. Click on Table Scrollbar
+            # 3.9 Click on Table Add Column / Add Row '+' buttons
+            if getattr(self, "view_mode", "live") == "live":
+                for (tr_s, act_name), act_rect in list(self._table_action_rects.items()):
+                    if act_rect.contains(pos):
+                        if act_name == "add_col":
+                            self._append_table_column(tr_s)
+                        else:
+                            self._append_table_row(tr_s)
+                        return
+
+            # 4. Click on Table Scrollbar or Table Cell (in Live Preview)
             for tr in self.highlighter.table_regions:
-                if not (tr.start_block <= active_bn <= tr.end_block):
-                    tbl_rect = self._get_table_rect(tr)
-                    if tbl_rect is not None:
-                        content_w, _ = get_table_column_widths(tr, self.font(), tbl_rect.width())
-                        cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
-                        sb = get_table_scrollbar_geometry(tbl_rect, content_w, cur_s)
-                        if sb is not None:
-                            track_r, thumb_r, max_s = sb
-                            if track_r.contains(pos):
-                                if not thumb_r.contains(pos):
-                                    ratio = (pos.x() - track_r.left()) / max(1.0, track_r.width())
-                                    cur_s = max(0.0, min(max_s, ratio * max_s))
-                                    self._table_scroll_x[tr.start_block] = cur_s
-                                self._scrollbar_drag = ("table", tr.start_block, pos.x(), cur_s, max_s, track_r.width(), thumb_r.width())
-                                self.viewport().update()
-                                return
-                            elif thumb_r.contains(pos):
-                                self._scrollbar_drag = ("table", tr.start_block, pos.x(), cur_s, max_s, track_r.width(), thumb_r.width())
-                                return
+                tbl_rect = self._get_table_rect(tr)
+                if tbl_rect is not None and tbl_rect.contains(pos):
+                    content_w, _ = get_table_column_widths(tr, self.font(), tbl_rect.width())
+                    cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
+                    sb = get_table_scrollbar_geometry(tbl_rect, content_w, cur_s)
+                    if sb is not None:
+                        track_r, thumb_r, max_s = sb
+                        if track_r.contains(pos):
+                            if not thumb_r.contains(pos):
+                                ratio = (pos.x() - track_r.left()) / max(1.0, track_r.width())
+                                cur_s = max(0.0, min(max_s, ratio * max_s))
+                                self._table_scroll_x[tr.start_block] = cur_s
+                            self._scrollbar_drag = ("table", tr.start_block, pos.x(), cur_s, max_s, track_r.width(), thumb_r.width())
+                            self.viewport().update()
+                            return
+                        elif thumb_r.contains(pos):
+                            self._scrollbar_drag = ("table", tr.start_block, pos.x(), cur_s, max_s, track_r.width(), thumb_r.width())
+                            return
+
+                    if getattr(self, "view_mode", "live") == "live":
+                        hit = get_table_cell_at_pos(
+                            pos.x(), pos.y(), tbl_rect, tr, self.font(), scroll_x=cur_s
+                        )
+                        if hit is not None:
+                            row_idx, block_num, col_idx, cell_rect = hit
+                            self._open_table_cell_editor(tr, row_idx, block_num, col_idx, cell_rect, tbl_rect)
+                            return
+                    return
 
             # 5. Checkbox click -> toggle
             block = self._checkbox_block_at_pos(pos)
@@ -3706,12 +3808,35 @@ class MarkdownEditor(QTextEdit):
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        """Double-click on any rendered card to enter inline Markdown editing."""
+        """Double-click on a table cell edits inline; other cards open Markdown editing."""
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.position()
+            view_mode = getattr(self, "view_mode", "live")
+            if view_mode == "read":
+                super().mouseDoubleClickEvent(event)
+                return
+
+            # Tables in Live Preview: edit directly inside the cell without breaking into raw pipes
+            if view_mode == "live":
+                for tr in self.highlighter.table_regions:
+                    tbl_rect = self._get_table_rect(tr)
+                    if tbl_rect is not None and tbl_rect.contains(pos):
+                        cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
+                        hit = get_table_cell_at_pos(
+                            pos.x(), pos.y(), tbl_rect, tr, self.font(), scroll_x=cur_s
+                        )
+                        if hit is not None:
+                            row_idx, block_num, col_idx, cell_rect = hit
+                            self._open_table_cell_editor(
+                                tr, row_idx, block_num, col_idx, cell_rect, tbl_rect, select_all=True
+                            )
+                        return
+
             reg = self._region_at_pos(pos)
             if reg is not None:
                 s_blk, _, _ = reg
+                if any(tr.start_block == s_blk for tr in self.highlighter.table_regions):
+                    return
                 target_block = self.document().findBlockByNumber(s_blk + 1)
                 if not target_block.isValid():
                     target_block = self.document().findBlockByNumber(s_blk)
@@ -3724,6 +3849,288 @@ class MarkdownEditor(QTextEdit):
                     return
 
         super().mouseDoubleClickEvent(event)
+
+    def set_view_mode(self, mode: str) -> None:
+        """Switch editor between 'live', 'source', and 'read' modes."""
+        if mode not in ("live", "source", "read"):
+            return
+        if self.view_mode == mode:
+            return
+        self._close_table_cell_editor(commit=True)
+        self.view_mode = mode
+        if hasattr(self, "highlighter"):
+            self.highlighter.view_mode = mode
+            self.highlighter.update_active_modes()
+            self.highlighter.rehighlight()
+        self.setReadOnly(mode == "read")
+        if self._title_widget is not None:
+            self._title_widget.setReadOnly(mode == "read")
+        self._schedule_margin_update(full=True)
+        self.viewport().update()
+
+    def _ensure_table_cell_editor(self) -> QLineEdit:
+        """Lazily construct the frameless inline table cell editor."""
+        if self._table_cell_editor is None:
+            edit = QLineEdit(parent=self.viewport())
+            edit.setObjectName("InlineTableCellEditor")
+            edit.installEventFilter(self)
+            edit.setVisible(False)
+            self._table_cell_editor = edit
+        return self._table_cell_editor
+
+    def _open_table_cell_editor(
+        self,
+        tr: TableRegion,
+        row_idx: int,
+        block_num: int,
+        col_idx: int,
+        cell_rect: QRectF,
+        table_rect: QRectF,
+        select_all: bool = False,
+    ) -> None:
+        """Open the frameless inline editor directly over the clicked table cell."""
+        self._close_table_cell_editor(commit=True)
+        total_cols = max(1, len(tr.headers))
+        if row_idx == 0:
+            raw_val = tr.headers[col_idx] if col_idx < len(tr.headers) else ""
+        else:
+            r_list_idx = row_idx - 1
+            r_cells = tr.rows[r_list_idx][1] if 0 <= r_list_idx < len(tr.rows) else []
+            raw_val = r_cells[col_idx] if col_idx < len(r_cells) else ""
+
+        pal = get_active_palette()
+        edit = self._ensure_table_cell_editor()
+        cell_font = QFont(self.font())
+        if row_idx == 0:
+            cell_font.setWeight(QFont.Weight.Bold)
+        edit.setFont(cell_font)
+        edit.setStyleSheet(f"""
+            QLineEdit#InlineTableCellEditor {{
+                background-color: {pal.bg_card};
+                color: {pal.text_primary};
+                border: 2px solid {pal.accent};
+                border-radius: 4px;
+                padding: 0px 8px;
+                selection-background-color: {pal.selection_bg};
+            }}
+        """)
+
+        clipped = cell_rect.intersected(table_rect.adjusted(1.0, 1.0, -1.0, -1.0))
+        if clipped.width() < 24.0:
+            clipped = cell_rect
+        edit.setGeometry(clipped.toRect())
+        edit.setText(raw_val)
+        if select_all:
+            edit.selectAll()
+        else:
+            edit.setCursorPosition(len(raw_val))
+
+        self._active_table_cell = (tr.start_block, row_idx, block_num, col_idx, total_cols, raw_val)
+        edit.show()
+        edit.raise_()
+        edit.setFocus(Qt.FocusReason.MouseFocusReason)
+
+    def _close_table_cell_editor(self, commit: bool = True, refocus_editor: bool = False) -> None:
+        """Commit (if modified) and hide the inline table cell editor."""
+        if self._committing_table_cell:
+            return
+        edit = self._table_cell_editor
+        state = self._active_table_cell
+        if edit is None or state is None:
+            return
+
+        self._committing_table_cell = True
+        try:
+            tr_start, row_idx, blk_num, col_idx, total_cols, orig_val = state
+            new_val = edit.text()
+            self._active_table_cell = None
+            edit.hide()
+
+            if commit and new_val != orig_val:
+                block = self.document().findBlockByNumber(blk_num)
+                if block.isValid() and is_table_row(block.text()):
+                    updated_line = update_table_cell_line(block.text(), col_idx, new_val, total_cols)
+                    c = QTextCursor(block)
+                    c.beginEditBlock()
+                    c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+                    c.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+                    c.insertText(updated_line)
+                    c.endEditBlock()
+                    self.highlighter.refresh_regions()
+                    self.highlighter.rehighlight()
+                    self._schedule_margin_update(full=True)
+
+            if refocus_editor:
+                self.setFocus()
+            self.viewport().update()
+        finally:
+            self._committing_table_cell = False
+
+    def _navigate_table_cell(self, row_delta: int, col_delta: int) -> None:
+        """Commit current cell and move focus to an adjacent table cell (adding a row on Tab at end)."""
+        state = self._active_table_cell
+        if state is None:
+            return
+        tr_start, row_idx, blk_num, col_idx, total_cols, _ = state
+        self._close_table_cell_editor(commit=True)
+
+        tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+        if tr is None:
+            return
+
+        num_cols = max(1, len(tr.headers))
+        max_row = len(tr.rows)
+        next_row = row_idx + row_delta
+        next_col = col_idx + col_delta
+
+        if col_delta > 0 and next_col >= num_cols:
+            next_col = 0
+            next_row += 1
+        elif col_delta < 0 and next_col < 0:
+            next_col = num_cols - 1
+            next_row -= 1
+
+        if next_row < 0:
+            next_row = 0
+        elif next_row > max_row:
+            if col_delta > 0:
+                # Tab on very last cell appends a new empty row cleanly in one undoable edit
+                last_blk = self.document().findBlockByNumber(tr.end_block)
+                if last_blk.isValid():
+                    c = QTextCursor(last_blk)
+                    c.beginEditBlock()
+                    c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+                    c.insertText("\n" + create_empty_table_row(num_cols))
+                    c.endEditBlock()
+                    self.highlighter.refresh_regions()
+                    self.highlighter.rehighlight()
+                    self._schedule_margin_update(full=True)
+                    tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+                    if tr is None:
+                        return
+                    next_row = len(tr.rows)
+                    next_col = 0
+            else:
+                self.setFocus()
+                return
+
+        target_blk = tr.start_block if next_row == 0 else tr.rows[next_row - 1][0]
+        tbl_rect = self._get_table_rect(tr)
+        if tbl_rect is None:
+            return
+        cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
+        for r_i, b_n, c_i, c_rect in get_table_cell_geometry(tbl_rect, tr, self.font(), scroll_x=cur_s):
+            if r_i == next_row and c_i == next_col:
+                self._open_table_cell_editor(tr, r_i, target_blk, c_i, c_rect, tbl_rect, select_all=True)
+                return
+
+    @staticmethod
+    def _get_table_add_button_rects(table_rect: QRectF) -> tuple[QRectF, QRectF]:
+        """Return (add_column_rect, add_row_rect) positioned along the right and bottom table edges."""
+        col_btn = QRectF(table_rect.right() + 4.0, table_rect.center().y() - 10.0, 20.0, 20.0)
+        row_btn = QRectF(table_rect.center().x() - 16.0, table_rect.bottom() + 3.0, 32.0, 18.0)
+        return col_btn, row_btn
+
+    def _append_table_column(self, tr_start: int) -> None:
+        """Append a new column to the table starting at `tr_start` and edit its header cell."""
+        self._close_table_cell_editor(commit=True)
+        tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+        if tr is None:
+            return
+        doc = self.document()
+        b_start = doc.findBlockByNumber(tr.start_block)
+        b_end = doc.findBlockByNumber(tr.end_block)
+        if not (b_start.isValid() and b_end.isValid()):
+            return
+        lines = [
+            doc.findBlockByNumber(bn).text()
+            for bn in range(tr.start_block, tr.end_block + 1)
+        ]
+        new_lines = append_table_column(lines)
+        c = QTextCursor(b_start)
+        c.beginEditBlock()
+        c.setPosition(b_start.position())
+        c.setPosition(b_end.position() + len(b_end.text()), QTextCursor.MoveMode.KeepAnchor)
+        c.insertText("\n".join(new_lines))
+        c.endEditBlock()
+        self.highlighter.refresh_regions()
+        self.highlighter.rehighlight()
+        self._schedule_margin_update(full=True)
+        self.viewport().update()
+
+        updated_tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+        if updated_tr is not None:
+            tbl_rect = self._get_table_rect(updated_tr)
+            if tbl_rect is not None:
+                cur_s = self._table_scroll_x.get(updated_tr.start_block, 0.0)
+                new_col = max(0, len(updated_tr.headers) - 1)
+                for r_i, b_n, c_i, c_rect in get_table_cell_geometry(tbl_rect, updated_tr, self.font(), scroll_x=cur_s):
+                    if r_i == 0 and c_i == new_col:
+                        self._open_table_cell_editor(updated_tr, 0, updated_tr.start_block, new_col, c_rect, tbl_rect, select_all=True)
+                        break
+
+    def _append_table_row(self, tr_start: int) -> None:
+        """Append a new empty row to the table starting at `tr_start` and edit its first cell."""
+        self._close_table_cell_editor(commit=True)
+        tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+        if tr is None:
+            return
+        last_blk = self.document().findBlockByNumber(tr.end_block)
+        if not last_blk.isValid():
+            return
+        num_cols = max(1, len(tr.headers))
+        c = QTextCursor(last_blk)
+        c.beginEditBlock()
+        c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+        c.insertText("\n" + create_empty_table_row(num_cols))
+        c.endEditBlock()
+        self.highlighter.refresh_regions()
+        self.highlighter.rehighlight()
+        self._schedule_margin_update(full=True)
+        self.viewport().update()
+
+        updated_tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+        if updated_tr is not None and updated_tr.rows:
+            tbl_rect = self._get_table_rect(updated_tr)
+            if tbl_rect is not None:
+                cur_s = self._table_scroll_x.get(updated_tr.start_block, 0.0)
+                new_row_idx = len(updated_tr.rows)
+                target_blk = updated_tr.rows[-1][0]
+                for r_i, b_n, c_i, c_rect in get_table_cell_geometry(tbl_rect, updated_tr, self.font(), scroll_x=cur_s):
+                    if r_i == new_row_idx and c_i == 0:
+                        self._open_table_cell_editor(updated_tr, new_row_idx, target_blk, 0, c_rect, tbl_rect, select_all=True)
+                        break
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        """Handle keyboard navigation and focus-out commits for the inline table cell editor."""
+        cell_edit = getattr(self, "_table_cell_editor", None)
+        if cell_edit is not None and obj is cell_edit:
+            etype = event.type()
+            if etype == QEvent.Type.KeyPress:
+                key_ev = event  # type: ignore[assignment]
+                key = key_ev.key()
+                mods = key_ev.modifiers()
+                if key == Qt.Key.Key_Tab:
+                    self._navigate_table_cell(0, 1)
+                    return True
+                if key == Qt.Key.Key_Backtab or (key == Qt.Key.Key_Tab and bool(mods & Qt.KeyboardModifier.ShiftModifier)):
+                    self._navigate_table_cell(0, -1)
+                    return True
+                if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                    self._navigate_table_cell(1, 0)
+                    return True
+                if key == Qt.Key.Key_Up:
+                    self._navigate_table_cell(-1, 0)
+                    return True
+                if key == Qt.Key.Key_Down:
+                    self._navigate_table_cell(1, 0)
+                    return True
+                if key == Qt.Key.Key_Escape:
+                    self._close_table_cell_editor(commit=False, refocus_editor=True)
+                    return True
+            elif etype == QEvent.Type.FocusOut:
+                self._close_table_cell_editor(commit=True)
+        return super().eventFilter(obj, event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         """Finish any active image resize, scrollbar dragging, or touch scrolling."""
@@ -3780,6 +4187,7 @@ class MarkdownEditor(QTextEdit):
         self._headings_dirty = False
 
     def _on_vertical_scroll_changed(self, _value: int) -> None:
+        self._close_table_cell_editor(commit=True)
         self._sync_viewport_overlays()
 
     def _sync_viewport_overlays(self) -> None:
@@ -3895,6 +4303,10 @@ class MarkdownEditor(QTextEdit):
         if self._hovered_copy_btn is not None or self._hovered_edit_btn is not None:
             self._hovered_copy_btn = None
             self._hovered_edit_btn = None
+            self.viewport().update()
+        if self._hovered_table_block is not None or self._hovered_table_action is not None:
+            self._hovered_table_block = None
+            self._hovered_table_action = None
             self.viewport().update()
         super().leaveEvent(event)
 
@@ -4419,7 +4831,33 @@ class MarkdownEditor(QTextEdit):
                                 event.accept()
                                 return
 
-        # 1. Backspace right after a checkbox or list marker removes prefix cleanly or unindents
+        # 1. Backspace right after a table deletes the whole table in one undoable step
+        if (
+            event.key() == Qt.Key.Key_Backspace
+            and not cursor.hasSelection()
+            and getattr(self, "view_mode", "live") != "read"
+        ):
+            cur_bn = block.blockNumber()
+            for tr in self.highlighter.table_regions:
+                at_line_after = cur_bn == tr.end_block + 1 and pos_in_block == 0
+                at_end_of_table = cur_bn == tr.end_block and pos_in_block == len(line_text)
+                if at_line_after or at_end_of_table:
+                    b_start = self.document().findBlockByNumber(tr.start_block)
+                    b_end = self.document().findBlockByNumber(tr.end_block)
+                    if b_start.isValid() and b_end.isValid():
+                        del_start = b_start.position()
+                        del_end = block.position() if at_line_after else (b_end.position() + len(b_end.text()))
+                        cursor.beginEditBlock()
+                        cursor.setPosition(del_start)
+                        cursor.setPosition(del_end, QTextCursor.MoveMode.KeepAnchor)
+                        cursor.removeSelectedText()
+                        cursor.endEditBlock()
+                        self.setTextCursor(cursor)
+                        self.ensureCursorVisible()
+                        self.viewport().update()
+                        return
+
+        # 1b. Backspace right after a checkbox or list marker removes prefix cleanly or unindents
         if event.key() == Qt.Key.Key_Backspace and not cursor.hasSelection():
             # Checkbox backspace
             cb_info = get_checkbox_info(line_text)
@@ -4799,10 +5237,6 @@ class EditorPanel(QWidget):
 
         header.addStretch()
 
-        self.word_count_label = QLabel("0 words", parent=self)
-        self.word_count_label.setStyleSheet("color: #7a7a7a; font-size: 11px; padding-right: 6px;")
-        header.addWidget(self.word_count_label)
-
         # Global Full-Text Vault Search Button (Ctrl+Shift+F)
         self.global_search_btn = QPushButton(parent=self)
         self.global_search_btn.setObjectName("IconButton")
@@ -4877,7 +5311,7 @@ class EditorPanel(QWidget):
 
         body_container = QWidget(parent=self)
         layout = QVBoxLayout(body_container)
-        layout.setContentsMargins(16, 4, 16, 12)
+        layout.setContentsMargins(16, 4, 16, 0)
         layout.setSpacing(6)
         outer_layout.addWidget(body_container, stretch=1)
 
@@ -4983,6 +5417,45 @@ class EditorPanel(QWidget):
         self._deferred_overlay.setVisible(False)
 
         layout.addWidget(self.editor)
+
+        # Right-bottom Obsidian-style footer: word/char count + Live / Source / Read mode switcher
+        self.editor_footer = QWidget(parent=self)
+        self.editor_footer.setObjectName("EditorFooter")
+        self.editor_footer.setFixedHeight(28)
+        footer_layout = QHBoxLayout(self.editor_footer)
+        footer_layout.setContentsMargins(16, 2, 16, 4)
+        footer_layout.setSpacing(10)
+        footer_layout.addStretch()
+
+        self.word_count_label = QLabel("0 words · 0 characters", parent=self.editor_footer)
+        self.word_count_label.setObjectName("FooterStatsLabel")
+        footer_layout.addWidget(self.word_count_label)
+
+        self._mode_pill = QWidget(parent=self.editor_footer)
+        self._mode_pill.setObjectName("EditorModePill")
+        pill_layout = QHBoxLayout(self._mode_pill)
+        pill_layout.setContentsMargins(2, 2, 2, 2)
+        pill_layout.setSpacing(2)
+
+        self._mode_buttons: dict[str, QPushButton] = {}
+        for mode_id, mode_label, tip in (
+            ("live", "Live", "Live Preview mode (rich rendering while editing)"),
+            ("source", "Source", "Source mode (raw Markdown syntax)"),
+            ("read", "Read", "Reading mode (read-only rendered view)"),
+        ):
+            btn = QPushButton(mode_label, parent=self._mode_pill)
+            btn.setObjectName("EditorModeBtn")
+            btn.setCheckable(True)
+            btn.setChecked(mode_id == "live")
+            btn.setToolTip(tip)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _chk, m=mode_id: self.set_view_mode(m))
+            pill_layout.addWidget(btn)
+            self._mode_buttons[mode_id] = btn
+
+        footer_layout.addWidget(self._mode_pill)
+        outer_layout.addWidget(self.editor_footer)
+        self._apply_footer_styles()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Reposition floating overlays when the editor panel is resized."""
@@ -5513,7 +5986,8 @@ class EditorPanel(QWidget):
         self._is_loading_note = False
         self._pending_load_note = None
         self._loading_overlay.hide()
-        self.editor.setReadOnly(False)
+        self.editor._close_table_cell_editor(commit=False)
+        self.editor.setReadOnly(self.editor.view_mode == "read")
         self.meta_label.setText("Could not load note")
 
     def _on_editor_image_pasted_internal(self) -> None:
@@ -5557,7 +6031,8 @@ class EditorPanel(QWidget):
         self._pending_load_note = None
         self._is_loading_note = False
         self._loading_overlay.hide()
-        self.editor.setReadOnly(False)
+        self.editor._close_table_cell_editor(commit=False)
+        self.editor.setReadOnly(self.editor.view_mode == "read")
         self._save_timer.stop()
         self._word_count_timer.stop()
         self.editor.slash_palette.hide()
@@ -5581,7 +6056,7 @@ class EditorPanel(QWidget):
             self.editor.attach_document_state(doc, hl, undo_mgr)
             self.editor.setPlainText("")
             self.meta_label.setText("No note selected")
-            self.word_count_label.setText("0 words")
+            self.word_count_label.setText("0 words · 0 characters")
             self.editor._transient_scrollbar.hide_immediately()
             self.editor.blockSignals(False)
             if hasattr(self, "breadcrumb_bar"):
@@ -5743,8 +6218,60 @@ class EditorPanel(QWidget):
             self.find_replace_bar.retrigger_search()
 
     def _update_word_count(self) -> None:
-        words = count_words_fast(self.editor.toPlainText())
-        self.word_count_label.setText(f"{words} words")
+        text = self.editor.toPlainText()
+        words = count_words_fast(text)
+        chars = len(text)
+        word_unit = "word" if words == 1 else "words"
+        char_unit = "character" if chars == 1 else "characters"
+        self.word_count_label.setText(f"{words} {word_unit}  ·  {chars} {char_unit}")
+
+    def set_view_mode(self, mode: str) -> None:
+        """Switch the editor between 'live', 'source', and 'read' modes and update footer pills."""
+        if mode not in ("live", "source", "read"):
+            return
+        self.editor.set_view_mode(mode)
+        for m_id, btn in self._mode_buttons.items():
+            btn.setChecked(m_id == mode)
+        self._apply_footer_styles()
+
+    def _apply_footer_styles(self) -> None:
+        """Apply theme-aware colors to the bottom-right editor footer and mode switcher."""
+        if not hasattr(self, "editor_footer"):
+            return
+        pal = get_active_palette()
+        scale = getattr(self, "_ui_scale", 1.0) or 1.0
+        pt = max(9, int(round(11 * scale)))
+        self.editor_footer.setStyleSheet(
+            f"QWidget#EditorFooter {{ background-color: {pal.bg_editor}; border-top: 1px solid {pal.border_subtle}; }}"
+        )
+        self.word_count_label.setStyleSheet(
+            f"color: {pal.text_dim}; font-size: {pt}px; background: transparent;"
+        )
+        self._mode_pill.setStyleSheet(f"""
+            QWidget#EditorModePill {{
+                background-color: {pal.bg_surface};
+                border: 1px solid {pal.border_default};
+                border-radius: 6px;
+            }}
+            QPushButton#EditorModeBtn {{
+                background-color: transparent;
+                color: {pal.text_muted};
+                border: none;
+                border-radius: 4px;
+                padding: 2px 8px;
+                font-size: {max(9, int(round(10 * scale)))}px;
+                font-weight: 500;
+            }}
+            QPushButton#EditorModeBtn:hover {{
+                color: {pal.text_primary};
+                background-color: {pal.bg_hover};
+            }}
+            QPushButton#EditorModeBtn:checked {{
+                background-color: {pal.accent};
+                color: #ffffff;
+                font-weight: 600;
+            }}
+        """)
 
     def flush_pending_save(self) -> None:
         """Immediately flush any pending debounced save before application exit or switch."""
@@ -5888,7 +6415,7 @@ class EditorPanel(QWidget):
             self._last_chrome_sig = chrome_sig
             scaled_meta_pt = max(8, int(round(11 * ui_scale)))
             self.meta_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px;")
-            self.word_count_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px; padding-right: 6px;")
+            self._apply_footer_styles()
             if hasattr(self, "tab_bar"):
                 self.tab_bar._apply_styles()
             if hasattr(self, "breadcrumb_bar"):

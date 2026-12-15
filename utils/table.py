@@ -443,3 +443,81 @@ def render_table(
 
     painter.restore()
     return hit_cells
+
+
+def get_table_cell_geometry(
+    table_rect: QRectF,
+    region: TableRegion,
+    base_font: QFont,
+    scroll_x: float = 0.0,
+) -> List[Tuple[int, int, int, QRectF]]:
+    """Return list of (row_idx, block_num, col_idx, cell_rect) for all cells in region."""
+    num_cols = max(1, len(region.headers))
+    total_rows = 1 + len(region.rows)
+    row_height = table_rect.height() / max(1, total_rows)
+    content_w, col_widths = get_table_column_widths(region, base_font, table_rect.width())
+    max_scroll = max(0.0, content_w - table_rect.width())
+    clamped_scroll = max(0.0, min(scroll_x, max_scroll))
+
+    cells: List[Tuple[int, int, int, QRectF]] = []
+    x_cursor = table_rect.left() - clamped_scroll
+    for c_idx in range(num_cols):
+        w = col_widths[c_idx]
+        cells.append((0, region.start_block, c_idx, QRectF(x_cursor, table_rect.top(), w, row_height)))
+        x_cursor += w
+
+    for r_idx, (block_num, _) in enumerate(region.rows):
+        y = table_rect.top() + (r_idx + 1) * row_height
+        x_cursor = table_rect.left() - clamped_scroll
+        for c_idx in range(num_cols):
+            w = col_widths[c_idx]
+            cells.append((r_idx + 1, block_num, c_idx, QRectF(x_cursor, y, w, row_height)))
+            x_cursor += w
+
+    return cells
+
+
+def get_table_cell_at_pos(
+    pos_x: float,
+    pos_y: float,
+    table_rect: QRectF,
+    region: TableRegion,
+    base_font: QFont,
+    scroll_x: float = 0.0,
+) -> Optional[Tuple[int, int, int, QRectF]]:
+    """Return (row_idx, block_num, col_idx, cell_rect) at viewport coordinates (pos_x, pos_y)."""
+    if not table_rect.contains(pos_x, pos_y):
+        return None
+    for row_idx, block_num, col_idx, c_rect in get_table_cell_geometry(
+        table_rect, region, base_font, scroll_x=scroll_x
+    ):
+        if c_rect.contains(pos_x, pos_y):
+            return row_idx, block_num, col_idx, c_rect
+    return None
+
+
+def update_table_cell_line(line: str, col_idx: int, new_value: str, total_cols: int) -> str:
+    """Return updated Markdown table row with cell `col_idx` replaced by `new_value`."""
+    cells = split_table_cells(line)
+    target_cols = max(total_cols, len(cells), col_idx + 1)
+    while len(cells) < target_cols:
+        cells.append("")
+    sanitized = new_value.replace("|", "\\|").replace("\n", " ").strip()
+    cells[col_idx] = sanitized
+    return "| " + " | ".join(cells) + " |"
+
+
+def append_table_column(lines: List[str]) -> List[str]:
+    """Append an empty column (and '---' separator cell) to every row of a Markdown table."""
+    if not lines:
+        return lines
+    base_cols = max(len(split_table_cells(line)) for line in lines)
+    updated: List[str] = []
+    for line in lines:
+        cells = split_table_cells(line)
+        while len(cells) < base_cols:
+            cells.append("")
+        cells.append("---" if is_table_separator(line) else "")
+        updated.append("| " + " | ".join(cells) + " |")
+    return updated
+
