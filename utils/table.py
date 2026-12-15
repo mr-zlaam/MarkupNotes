@@ -523,3 +523,78 @@ def append_table_column(lines: List[str]) -> List[str]:
         updated.append("| " + " | ".join(cells) + " |")
     return format_table_lines(updated)
 
+
+def move_table_column(lines: List[str], src_col: int, dst_col: int) -> List[str]:
+    """Move column `src_col` to `dst_col` across all table rows and format."""
+    if not lines or src_col == dst_col:
+        return lines
+    base_cols = max(len(split_table_cells(line)) for line in lines)
+    if not (0 <= src_col < base_cols and 0 <= dst_col < base_cols):
+        return lines
+    updated: List[str] = []
+    for line in lines:
+        cells = split_table_cells(line)
+        while len(cells) < base_cols:
+            cells.append("---" if is_table_separator(line) else "")
+        item = cells.pop(src_col)
+        cells.insert(dst_col, item)
+        updated.append("| " + " | ".join(cells) + " |")
+    return format_table_lines(updated)
+
+
+def insert_table_column(lines: List[str], col_idx: int) -> List[str]:
+    """Insert an empty column at `col_idx` (clamped) across all table rows."""
+    if not lines:
+        return lines
+    base_cols = max(len(split_table_cells(line)) for line in lines)
+    target = max(0, min(base_cols, col_idx))
+    updated: List[str] = []
+    for line in lines:
+        cells = split_table_cells(line)
+        while len(cells) < base_cols:
+            cells.append("---" if is_table_separator(line) else "")
+        cells.insert(target, "---" if is_table_separator(line) else "")
+        updated.append("| " + " | ".join(cells) + " |")
+    return format_table_lines(updated)
+
+
+def delete_table_column(lines: List[str], col_idx: int) -> List[str]:
+    """Delete column `col_idx` across all table rows (no-op if only 1 column)."""
+    if not lines:
+        return lines
+    base_cols = max(len(split_table_cells(line)) for line in lines)
+    if base_cols <= 1 or not (0 <= col_idx < base_cols):
+        return lines
+    updated: List[str] = []
+    for line in lines:
+        cells = split_table_cells(line)
+        while len(cells) < base_cols:
+            cells.append("")
+        cells.pop(col_idx)
+        updated.append("| " + " | ".join(cells) + " |")
+    return format_table_lines(updated)
+
+
+def insert_table_row(lines: List[str], body_insert_idx: int) -> List[str]:
+    """Insert an empty body row at 0-based `body_insert_idx` (after header+separator)."""
+    if len(lines) < 2:
+        return lines
+    base_cols = max(len(split_table_cells(line)) for line in lines)
+    blank = create_empty_table_row(base_cols)
+    raw_idx = max(2, min(len(lines), 2 + body_insert_idx))
+    updated = list(lines)
+    updated.insert(raw_idx, blank)
+    return format_table_lines(updated)
+
+
+def delete_table_row(lines: List[str], body_row_idx: int) -> List[str]:
+    """Delete 0-based body row `body_row_idx` (preserves header and separator)."""
+    if len(lines) <= 2:
+        return lines
+    raw_idx = 2 + body_row_idx
+    if not (2 <= raw_idx < len(lines)):
+        return lines
+    updated = list(lines)
+    updated.pop(raw_idx)
+    return format_table_lines(updated)
+

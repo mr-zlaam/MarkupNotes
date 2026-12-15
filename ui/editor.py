@@ -172,6 +172,8 @@ from utils.table import (
     TableRegion,
     append_table_column,
     create_empty_table_row,
+    delete_table_column,
+    delete_table_row,
     find_next_cell_pos,
     find_prev_cell_pos,
     format_table_lines,
@@ -179,9 +181,12 @@ from utils.table import (
     get_table_cell_geometry,
     get_table_column_widths,
     get_table_scrollbar_geometry,
+    insert_table_column,
+    insert_table_row,
     is_empty_table_row,
     is_table_row,
     is_table_separator,
+    move_table_column,
     render_table,
     split_table_cells,
     update_table_cell_line,
@@ -398,6 +403,9 @@ class MarkdownEditor(QTextEdit):
         self._hovered_table_block: Optional[int] = None
         self._hovered_table_action: Optional[tuple[int, str]] = None
         self._table_action_rects: dict[tuple[int, str], QRectF] = {}
+        self._hovered_table_col: Optional[tuple[int, int]] = None  # (tr_start, col_idx)
+        self._table_col_handle_rect: Optional[QRectF] = None
+        self._table_col_drag: Optional[tuple[int, int, int, float]] = None  # (tr_start, src_col, target_col, start_x)
         self._code_block_editor: Optional[QPlainTextEdit] = None
         self._active_code_block: Optional[tuple[int, int, str]] = None  # (cr_start, cr_end, orig_code)
         self._committing_code_block: bool = False
@@ -1989,6 +1997,26 @@ class MarkdownEditor(QTextEdit):
             menu.exec(event.globalPos())
             return
 
+        if getattr(self, "view_mode", "live") == "live":
+            pos_f = QPointF(event.pos())
+            for tr in self.highlighter.table_regions:
+                tbl_rect = self._get_table_rect(tr)
+                if tbl_rect is not None and (
+                    tbl_rect.contains(pos_f)
+                    or (self._table_col_handle_rect is not None and self._table_col_handle_rect.contains(pos_f))
+                ):
+                    cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
+                    hit = get_table_cell_at_pos(pos_f.x(), pos_f.y(), tbl_rect, tr, self.font(), scroll_x=cur_s)
+                    if hit is not None:
+                        row_idx, _, col_idx, _ = hit
+                    elif self._hovered_table_col is not None and self._hovered_table_col[0] == tr.start_block:
+                        row_idx, col_idx = 0, self._hovered_table_col[1]
+                    else:
+                        continue
+                    menu = self._build_table_context_menu(tr, row_idx, col_idx)
+                    menu.exec(event.globalPos())
+                    return
+
         menu = self.createStandardContextMenu(event.pos())
         undo_seq = QKeySequence(QKeySequence.StandardKey.Undo)
         redo_seq = QKeySequence(QKeySequence.StandardKey.Redo)
@@ -2426,6 +2454,7 @@ class MarkdownEditor(QTextEdit):
 
         self._rendered_block_rects.clear()
         self._table_action_rects.clear()
+        self._table_col_handle_rect = None
         if view_mode == "source":
             self._image_card_rects.clear()
             self._video_card_rects.clear()
@@ -2459,7 +2488,61 @@ class MarkdownEditor(QTextEdit):
                 painter.drawRoundedRect(table_rect, 6.0, 6.0)
                 painter.restore()
 
-            if view_mode == "live" and self._hovered_table_block == tr.start_block:
+            if view_mode == "live" and (
+                self._hovered_table_block == tr.start_block
+                or (self._table_col_drag is not None and self._table_col_drag[0] == tr.start_block)
+            ):
+                # Column drag handle pill ('::::') and outline on hovered/dragged column
+                active_col: Optional[int] = None
+                if self._table_col_drag is not None and self._table_col_drag[0] == tr.start_block:
+                    active_col = self._table_col_drag[1]
+                elif self._hovered_table_col is not None and self._hovered_table_col[0] == tr.start_block:
+                    active_col = self._hovered_table_col[1]
+
+                if active_col is not None and 0 <= active_col < len(tr.headers):
+                    _, col_widths = get_table_column_widths(tr, self.font(), table_rect.width())
+                    col_x = table_rect.left() - scroll_x + sum(col_widths[:active_col])
+                    col_w = col_widths[active_col]
+                    col_rect = QRectF(col_x, table_rect.top(), col_w, table_rect.height()).intersected(table_rect)
+                    if col_rect.width() > 8.0:
+                        painter.save()
+                        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                        painter.setPen(QPen(QColor(pal.accent), 1.6))
+                        painter.setBrush(Qt.BrushStyle.NoBrush)
+                        painter.drawRoundedRect(col_rect, 4.0, 4.0)
+
+                        handle_w = min(44.0, max(22.0, col_rect.width() - 8.0))
+                        handle_h = 13.0
+                        handle_rect = QRectF(
+                            col_rect.center().x() - handle_w / 2.0,
+                            table_rect.top() - handle_h + 1.0,
+                            handle_w,
+                            handle_h,
+                        )
+                        self._table_col_handle_rect = handle_rect
+                        painter.setPen(Qt.PenStyle.NoPen)
+                        painter.setBrush(QBrush(QColor(pal.accent)))
+                        painter.drawRoundedRect(handle_rect, 4.0, 4.0)
+                        # Six-dot horizontal grip icon
+                        painter.setBrush(QBrush(QColor("#ffffff")))
+                        cx, cy = handle_rect.center().x(), handle_rect.center().y()
+                        for dx in (-4.0, 0.0, 4.0):
+                            for dy in (-2.0, 2.0):
+                                painter.drawEllipse(QPointF(cx + dx, cy + dy), 1.1, 1.1)
+
+                        # Live drop-target vertical line during column drag
+                        if self._table_col_drag is not None and self._table_col_drag[0] == tr.start_block:
+                            _, src_c, dst_c, _ = self._table_col_drag
+                            if dst_c != src_c:
+                                edge_idx = dst_c + 1 if dst_c > src_c else dst_c
+                                drop_x = table_rect.left() - scroll_x + sum(col_widths[:edge_idx])
+                                painter.setPen(QPen(QColor(pal.accent), 3.0))
+                                painter.drawLine(
+                                    QPointF(drop_x, table_rect.top()),
+                                    QPointF(drop_x, table_rect.bottom()),
+                                )
+                        painter.restore()
+
                 col_btn, row_btn = self._get_table_add_button_rects(table_rect)
                 self._table_action_rects[(tr.start_block, "add_col")] = col_btn
                 self._table_action_rects[(tr.start_block, "add_row")] = row_btn
@@ -3450,28 +3533,73 @@ class MarkdownEditor(QTextEdit):
         # Code Edit button removed; clear hover state
         self._hovered_edit_btn = None
 
-        # Check if hovering over table add-column / add-row '+' buttons or table body
+        if self._table_col_drag is not None:
+            tr_start, src_col, _old_dst, start_x = self._table_col_drag
+            tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+            if tr is not None:
+                tbl_rect = self._get_table_rect(tr)
+                if tbl_rect is not None:
+                    cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
+                    _, col_widths = get_table_column_widths(tr, self.font(), tbl_rect.width())
+                    rel_x = pos.x() - (tbl_rect.left() - cur_s)
+                    acc = 0.0
+                    dst_col = len(col_widths) - 1
+                    for idx, w in enumerate(col_widths):
+                        acc += w
+                        if rel_x <= acc:
+                            dst_col = idx
+                            break
+                    self._table_col_drag = (tr_start, src_col, dst_col, start_x)
+                    self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+                    self.viewport().update()
+            return
+
+        # Check if hovering over table add-column / add-row '+' buttons, column drag handle, or table body
         old_hovered_tbl = self._hovered_table_block
         old_hovered_act = self._hovered_table_action
+        old_hovered_col = self._hovered_table_col
         new_hovered_tbl: Optional[int] = None
         new_hovered_act: Optional[tuple[int, str]] = None
+        new_hovered_col: Optional[tuple[int, int]] = None
+        hovering_col_handle = False
         if getattr(self, "view_mode", "live") == "live":
-            for (tr_s, act_name), act_rect in list(self._table_action_rects.items()):
-                if act_rect.contains(pos):
-                    new_hovered_tbl = tr_s
-                    new_hovered_act = (tr_s, act_name)
-                    break
-            if new_hovered_tbl is None:
-                for tr in self.highlighter.table_regions:
-                    tbl_rect = self._get_table_rect(tr)
-                    if tbl_rect is not None and tbl_rect.adjusted(0.0, 0.0, 26.0, 24.0).contains(pos):
-                        new_hovered_tbl = tr.start_block
+            if (
+                self._table_col_handle_rect is not None
+                and self._table_col_handle_rect.contains(pos)
+                and old_hovered_col is not None
+            ):
+                new_hovered_tbl = old_hovered_col[0]
+                new_hovered_col = old_hovered_col
+                hovering_col_handle = True
+            else:
+                for (tr_s, act_name), act_rect in list(self._table_action_rects.items()):
+                    if act_rect.contains(pos):
+                        new_hovered_tbl = tr_s
+                        new_hovered_act = (tr_s, act_name)
                         break
+                if new_hovered_tbl is None:
+                    for tr in self.highlighter.table_regions:
+                        tbl_rect = self._get_table_rect(tr)
+                        if tbl_rect is not None and tbl_rect.adjusted(0.0, -16.0, 26.0, 24.0).contains(pos):
+                            new_hovered_tbl = tr.start_block
+                            cur_s = self._table_scroll_x.get(tr.start_block, 0.0)
+                            hit = get_table_cell_at_pos(pos.x(), pos.y(), tbl_rect, tr, self.font(), scroll_x=cur_s)
+                            if hit is not None:
+                                new_hovered_col = (tr.start_block, hit[2])
+                            elif old_hovered_col is not None and old_hovered_col[0] == tr.start_block:
+                                new_hovered_col = old_hovered_col
+                            break
 
         self._hovered_table_block = new_hovered_tbl
         self._hovered_table_action = new_hovered_act
-        if old_hovered_tbl != new_hovered_tbl or old_hovered_act != new_hovered_act:
+        self._hovered_table_col = new_hovered_col
+        if old_hovered_tbl != new_hovered_tbl or old_hovered_act != new_hovered_act or old_hovered_col != new_hovered_col:
             self.viewport().update()
+
+        if hovering_col_handle:
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+            QToolTip.showText(event.globalPosition().toPoint(), "Drag to reorder column (Right-click for options)", self.viewport())
+            return
 
         if new_hovered_act is not None:
             self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
@@ -3699,6 +3827,20 @@ class MarkdownEditor(QTextEdit):
                             elif thumb_r.contains(pos):
                                 self._scrollbar_drag = ("code", cr.start_block, pos.x(), cur_s, max_s, track_r.width(), thumb_r.width())
                                 return
+
+            # 3.85 Click on Table Column Drag Handle
+            if (
+                getattr(self, "view_mode", "live") == "live"
+                and self._table_col_handle_rect is not None
+                and self._table_col_handle_rect.contains(pos)
+                and self._hovered_table_col is not None
+            ):
+                self._close_table_cell_editor(commit=True)
+                tr_s, col_i = self._hovered_table_col
+                self._table_col_drag = (tr_s, col_i, col_i, pos.x())
+                self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+                self.viewport().update()
+                return
 
             # 3.9 Click on Table Add Column / Add Row '+' buttons
             if getattr(self, "view_mode", "live") == "live":
@@ -4042,6 +4184,85 @@ class MarkdownEditor(QTextEdit):
         row_btn = QRectF(table_rect.center().x() - 16.0, table_rect.bottom() + 3.0, 32.0, 18.0)
         return col_btn, row_btn
 
+    def _apply_table_lines_edit(self, tr_start: int, transform: Any) -> Optional[TableRegion]:
+        """Apply a pure line-list transformation to the table at `tr_start` in one undoable step."""
+        self._close_table_cell_editor(commit=True)
+        tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+        if tr is None:
+            return None
+        doc = self.document()
+        b_start = doc.findBlockByNumber(tr.start_block)
+        b_end = doc.findBlockByNumber(tr.end_block)
+        if not (b_start.isValid() and b_end.isValid()):
+            return None
+        lines = [doc.findBlockByNumber(bn).text() for bn in range(tr.start_block, tr.end_block + 1)]
+        new_lines = transform(lines)
+        if new_lines == lines:
+            return tr
+        c = QTextCursor(b_start)
+        c.beginEditBlock()
+        c.setPosition(b_start.position())
+        c.setPosition(b_end.position() + len(b_end.text()), QTextCursor.MoveMode.KeepAnchor)
+        c.insertText("\n".join(new_lines))
+        c.endEditBlock()
+        self.highlighter.refresh_regions()
+        self.highlighter.rehighlight()
+        self._schedule_margin_update(full=True)
+        self.viewport().update()
+        return next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+
+    def _build_table_context_menu(self, tr: TableRegion, row_idx: int, col_idx: int) -> ModernContextMenu:
+        """Build right-click context menu for inserting/deleting/moving table rows and columns."""
+        menu = ModernContextMenu(parent=self)
+        body_row_idx = max(0, row_idx - 1)
+        num_cols = max(1, len(tr.headers))
+        tr_start = tr.start_block
+
+        act_row_above = menu.addAction("Insert Row Above")
+        act_row_above.triggered.connect(
+            lambda: self._apply_table_lines_edit(tr_start, lambda ls: insert_table_row(ls, body_row_idx if row_idx >= 1 else 0))
+        )
+        act_row_below = menu.addAction("Insert Row Below")
+        act_row_below.triggered.connect(
+            lambda: self._apply_table_lines_edit(tr_start, lambda ls: insert_table_row(ls, (body_row_idx + 1) if row_idx >= 1 else 0))
+        )
+        act_del_row = menu.addAction("Delete Row")
+        act_del_row.setEnabled(row_idx >= 1 and len(tr.rows) > 0)
+        act_del_row.triggered.connect(
+            lambda: self._apply_table_lines_edit(tr_start, lambda ls: delete_table_row(ls, body_row_idx))
+        )
+
+        menu.addSeparator()
+
+        act_col_left = menu.addAction("Insert Column Left")
+        act_col_left.triggered.connect(
+            lambda: self._apply_table_lines_edit(tr_start, lambda ls: insert_table_column(ls, col_idx))
+        )
+        act_col_right = menu.addAction("Insert Column Right")
+        act_col_right.triggered.connect(
+            lambda: self._apply_table_lines_edit(tr_start, lambda ls: insert_table_column(ls, col_idx + 1))
+        )
+        act_del_col = menu.addAction("Delete Column")
+        act_del_col.setEnabled(num_cols > 1)
+        act_del_col.triggered.connect(
+            lambda: self._apply_table_lines_edit(tr_start, lambda ls: delete_table_column(ls, col_idx))
+        )
+
+        if num_cols > 1:
+            menu.addSeparator()
+            act_move_left = menu.addAction("Move Column Left")
+            act_move_left.setEnabled(col_idx > 0)
+            act_move_left.triggered.connect(
+                lambda: self._apply_table_lines_edit(tr_start, lambda ls: move_table_column(ls, col_idx, col_idx - 1))
+            )
+            act_move_right = menu.addAction("Move Column Right")
+            act_move_right.setEnabled(col_idx < num_cols - 1)
+            act_move_right.triggered.connect(
+                lambda: self._apply_table_lines_edit(tr_start, lambda ls: move_table_column(ls, col_idx, col_idx + 1))
+            )
+
+        return menu
+
     def _append_table_column(self, tr_start: int) -> None:
         """Append a new column to the table starting at `tr_start` and edit its header cell."""
         self._close_table_cell_editor(commit=True)
@@ -4310,6 +4531,16 @@ class MarkdownEditor(QTextEdit):
             self.viewport().update()
             return
 
+        if self._table_col_drag is not None:
+            tr_start, src_col, dst_col, _ = self._table_col_drag
+            self._table_col_drag = None
+            if dst_col != src_col:
+                self._apply_table_lines_edit(tr_start, lambda ls: move_table_column(ls, src_col, dst_col))
+                self._hovered_table_col = (tr_start, dst_col)
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+            self.viewport().update()
+            return
+
         self._scrollbar_drag = None
         super().mouseReleaseEvent(event)
 
@@ -4467,9 +4698,11 @@ class MarkdownEditor(QTextEdit):
             self._hovered_copy_btn = None
             self._hovered_edit_btn = None
             self.viewport().update()
-        if self._hovered_table_block is not None or self._hovered_table_action is not None:
+        if self._hovered_table_block is not None or self._hovered_table_action is not None or self._hovered_table_col is not None:
             self._hovered_table_block = None
             self._hovered_table_action = None
+            self._hovered_table_col = None
+            self._table_col_handle_rect = None
             self.viewport().update()
         super().leaveEvent(event)
 

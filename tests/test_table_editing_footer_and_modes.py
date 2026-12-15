@@ -311,6 +311,88 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
 
         widget.deleteLater()
 
+    def test_table_column_drag_reorder_and_delete_row_col(self) -> None:
+        from utils.table import delete_table_column, delete_table_row, move_table_column
+
+        lines = ["| A | B | C |", "| --- | --- | --- |", "| 1 | 2 | 3 |", "| 4 | 5 | 6 |"]
+        moved = move_table_column(lines, 0, 2)
+        self.assertEqual(split_table_cells(moved[0]), ["B", "C", "A"])
+        self.assertEqual(split_table_cells(moved[2]), ["2", "3", "1"])
+
+        del_col = delete_table_column(lines, 1)
+        self.assertEqual(split_table_cells(del_col[0]), ["A", "C"])
+
+        del_row = delete_table_row(lines, 0)
+        self.assertEqual(len(del_row), 3)
+        self.assertEqual(split_table_cells(del_row[2]), ["4", "5", "6"])
+
+        # Interactive column handle drag in Live Preview
+        widget = EditorPanel()
+        widget.resize(700, 420)
+        widget.show()
+        ed = widget.editor
+        ed.setPlainText("\n| Col1 | Col2 |\n| --- | --- |\n| r1a | r1b |\n")
+        ed.highlighter.refresh_regions()
+        ed.highlighter.rehighlight()
+        QApplication.processEvents()
+
+        tr = ed.highlighter.table_regions[0]
+        tbl_rect = ed._get_table_rect(tr)
+        self.assertIsNotNone(tbl_rect)
+        assert tbl_rect is not None
+
+        # Hover col 0 to show column handle
+        ed.mouseMoveEvent(
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(tbl_rect.left() + 30.0, tbl_rect.top() + 10.0),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        ed.viewport().grab()
+        self.assertIsNotNone(ed._table_col_handle_rect)
+        assert ed._table_col_handle_rect is not None
+
+        # Press handle, drag over col 1, release
+        ed.mousePressEvent(
+            QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                QPointF(ed._table_col_handle_rect.center()),
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        ed.mouseMoveEvent(
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(tbl_rect.right() - 30.0, tbl_rect.top() + 10.0),
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        ed.mouseReleaseEvent(
+            QMouseEvent(
+                QEvent.Type.MouseButtonRelease,
+                QPointF(tbl_rect.right() - 30.0, tbl_rect.top() + 10.0),
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        self.assertEqual(ed.highlighter.table_regions[0].headers, ["Col2", "Col1"])
+
+        # Context menu Delete Column removes Col2
+        menu = ed._build_table_context_menu(ed.highlighter.table_regions[0], 1, 0)
+        del_col_act = next(a for a in menu.actions() if a.text() == "Delete Column")
+        del_col_act.trigger()
+        self.assertEqual(ed.highlighter.table_regions[0].headers, ["Col1"])
+
+        widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
