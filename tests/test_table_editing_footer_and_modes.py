@@ -510,6 +510,39 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
         self.assertEqual(full_pad, 36)
         widget.deleteLater()
 
+    def test_view_mode_persists_across_restarts(self) -> None:
+        from pathlib import Path
+        import tempfile
+        from core.config import ConfigManager
+        from core.storage import StorageManager
+        from ui.main_window import MainWindow
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "notes"
+            root.mkdir()
+            (root / "Note.md").write_text("# Note\n", encoding="utf-8")
+            cfg_file = Path(tmp) / "settings.json"
+
+            mgr1 = ConfigManager(config_file=cfg_file)
+            w1 = MainWindow(storage_manager=StorageManager(root_dir=root), config_manager=mgr1)
+            try:
+                w1.editor.set_view_mode("source")
+                self.assertEqual(mgr1.settings.editor.view_mode, "source")
+            finally:
+                w1.close()
+
+            mgr2 = ConfigManager(config_file=cfg_file)
+            w2 = MainWindow(storage_manager=StorageManager(root_dir=root), config_manager=mgr2)
+            try:
+                self.assertEqual(w2.editor.editor.view_mode, "source")
+                self.assertTrue(w2.editor._mode_buttons["source"].isChecked())
+                w2.editor.set_view_mode("read")
+            finally:
+                w2.close()
+
+            mgr3 = ConfigManager(config_file=cfg_file)
+            self.assertEqual(mgr3.settings.editor.view_mode, "read")
+
 
 if __name__ == "__main__":
     unittest.main()

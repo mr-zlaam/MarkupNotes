@@ -169,6 +169,85 @@ def create_open_folder_icon(
     return create_folder_icon(color=color, size=size, is_open=True, stroke_width=stroke_width)
 
 
+def create_folder_plus_icon(
+    color: str = "#8e8e93",
+    size: int = 16,
+    stroke_width: float = 1.6,
+) -> QIcon:
+    """Generate a VS Code-style new-folder icon (folder outline with '+' inside)."""
+    pixmap = QPixmap(size * 2, size * 2)
+    pixmap.setDevicePixelRatio(2.0)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    s = float(size)
+    pen = QPen(QColor(color), stroke_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    folder_path = QPainterPath()
+    folder_path.moveTo(s * 0.12, s * 0.28)
+    folder_path.quadTo(s * 0.12, s * 0.18, s * 0.22, s * 0.18)
+    folder_path.lineTo(s * 0.40, s * 0.18)
+    folder_path.lineTo(s * 0.48, s * 0.28)
+    folder_path.lineTo(s * 0.78, s * 0.28)
+    folder_path.quadTo(s * 0.88, s * 0.28, s * 0.88, s * 0.38)
+    folder_path.lineTo(s * 0.88, s * 0.74)
+    folder_path.quadTo(s * 0.88, s * 0.84, s * 0.78, s * 0.84)
+    folder_path.lineTo(s * 0.22, s * 0.84)
+    folder_path.quadTo(s * 0.12, s * 0.84, s * 0.12, s * 0.74)
+    folder_path.closeSubpath()
+    painter.drawPath(folder_path)
+
+    # '+' inside folder
+    cx, cy = s * 0.50, s * 0.56
+    arm = s * 0.14
+    painter.drawLine(QPointF(cx - arm, cy), QPointF(cx + arm, cy))
+    painter.drawLine(QPointF(cx, cy - arm), QPointF(cx, cy + arm))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def create_file_plus_icon(
+    color: str = "#8e8e93",
+    size: int = 16,
+    stroke_width: float = 1.6,
+) -> QIcon:
+    """Generate a VS Code-style new-file icon (page outline with '+' inside)."""
+    pixmap = QPixmap(size * 2, size * 2)
+    pixmap.setDevicePixelRatio(2.0)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    s = float(size)
+    pen = QPen(QColor(color), stroke_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    page = QPainterPath()
+    page.moveTo(s * 0.22, s * 0.12)
+    page.lineTo(s * 0.58, s * 0.12)
+    page.lineTo(s * 0.78, s * 0.32)
+    page.lineTo(s * 0.78, s * 0.88)
+    page.lineTo(s * 0.22, s * 0.88)
+    page.closeSubpath()
+    painter.drawPath(page)
+
+    # Folded corner
+    painter.drawLine(QPointF(s * 0.58, s * 0.12), QPointF(s * 0.58, s * 0.32))
+    painter.drawLine(QPointF(s * 0.58, s * 0.32), QPointF(s * 0.78, s * 0.32))
+
+    # '+' inside page
+    cx, cy = s * 0.50, s * 0.60
+    arm = s * 0.13
+    painter.drawLine(QPointF(cx - arm, cy), QPointF(cx + arm, cy))
+    painter.drawLine(QPointF(cx, cy - arm), QPointF(cx, cy + arm))
+    painter.end()
+    return QIcon(pixmap)
+
+
 def create_all_notes_icon(
     color: str = "#0a84ff",
     size: int = 16,

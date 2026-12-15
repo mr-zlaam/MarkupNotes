@@ -10,6 +10,8 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QApplication
 
 from core.config import ConfigManager
@@ -17,6 +19,7 @@ from core.note import Note
 from core.storage import StorageManager
 from ui.explorer_sidebar import ExplorerSidebar, ROLE_KIND, ROLE_PATH
 from ui.main_window import MainWindow
+from utils.icons import create_file_plus_icon, create_folder_plus_icon
 
 
 class TestUnifiedExplorerSidebar(unittest.TestCase):
@@ -78,7 +81,8 @@ class TestUnifiedExplorerSidebar(unittest.TestCase):
     def test_main_window_switches_between_two_pane_and_unified_tree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             storage = StorageManager(root_dir=Path(tmp))
-            win = MainWindow(storage_manager=storage)
+            cfg = ConfigManager(config_file=Path(tmp) / ".cfg.json")
+            win = MainWindow(storage_manager=storage, config_manager=cfg)
             try:
                 self.assertIs(win.left_sidebar_stack.currentWidget(), win.sidebar)
                 self.assertFalse(win.note_list.isHidden())
@@ -92,6 +96,75 @@ class TestUnifiedExplorerSidebar(unittest.TestCase):
                 win.apply_sidebar_layout("two_pane")
                 self.assertIs(win.left_sidebar_stack.currentWidget(), win.sidebar)
                 self.assertFalse(win.note_list.isHidden())
+            finally:
+                win.close()
+
+    def test_empty_space_deselects_and_multi_select_batch_delete(self) -> None:
+        self.assertFalse(create_file_plus_icon().pixmap(15, 15).isNull())
+        self.assertFalse(create_folder_plus_icon().pixmap(15, 15).isNull())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            f1 = root / "FolderA"
+            f1.mkdir()
+            n1 = f1 / "One.md"
+            n2 = root / "Two.md"
+            n3 = root / "Three.md"
+            for p in (n1, n2, n3):
+                p.write_text(f"# {p.stem}\n", encoding="utf-8")
+
+            cfg = ConfigManager(config_file=root / ".cfg.json")
+            cfg.settings.general.confirm_delete = False
+            cfg.settings.layout.sidebar_layout = "unified_tree"
+            win = MainWindow(storage_manager=StorageManager(root_dir=root), config_manager=cfg)
+            win.resize(1100, 700)
+            win.show()
+            QApplication.processEvents()
+            try:
+                exp = win.explorer_sidebar
+                # Select FolderA -> target folder for creation is FolderA
+                f1_item = exp._find_item("folder", f1)
+                self.assertIsNotNone(f1_item)
+                exp.tree_widget.setCurrentItem(f1_item)
+                exp._active_folder_target = f1
+                self.assertEqual(exp._resolve_target_folder_for_creation(), f1)
+
+                # Click empty space below items -> clears selection & resets target to root (None)
+                empty_pt = QPointF(20.0, float(exp.tree_widget.viewport().height() - 10))
+                exp.tree_widget.mousePressEvent(
+                    QMouseEvent(
+                        QEvent.Type.MouseButtonPress,
+                        empty_pt,
+                        Qt.MouseButton.LeftButton,
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    )
+                )
+                self.assertEqual(exp.tree_widget.selectedItems(), [])
+                self.assertIsNone(exp._resolve_target_folder_for_creation())
+
+                # Creating a new folder immediately selects and focuses it in ExplorerSidebar
+                win._on_create_folder("NewSub")
+                QApplication.processEvents()
+                new_dir = root / "NewSub"
+                self.assertTrue(new_dir.is_dir())
+                cur_it = exp.tree_widget.currentItem()
+                self.assertIsNotNone(cur_it)
+                self.assertEqual(cur_it.data(0, ROLE_PATH), new_dir)
+                self.assertTrue(cur_it.isSelected())
+                self.assertEqual(exp._resolve_target_folder_for_creation(), new_dir)
+
+                # Multi-select Two.md and Three.md and batch delete them
+                it2 = exp._find_item("note", n2)
+                it3 = exp._find_item("note", n3)
+                assert it2 is not None and it3 is not None
+                it2.setSelected(True)
+                it3.setSelected(True)
+                exp._trigger_delete_selected()
+                QApplication.processEvents()
+                self.assertFalse(n2.exists())
+                self.assertFalse(n3.exists())
+                self.assertTrue(n1.exists())
             finally:
                 win.close()
 

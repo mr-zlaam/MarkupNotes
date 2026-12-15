@@ -14,12 +14,14 @@ from PyQt6.QtGui import (
     QDragLeaveEvent,
     QDragMoveEvent,
     QDropEvent,
+    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPen,
 )
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -45,7 +47,9 @@ from utils.icons import (
     create_copy_icon,
     create_cut_icon,
     create_edit_icon,
+    create_file_plus_icon,
     create_folder_icon,
+    create_folder_plus_icon,
     create_markdown_icon,
     create_open_folder_icon,
     create_paste_icon,
@@ -82,6 +86,33 @@ class _ExplorerTreeWidget(QTreeWidget):
         self.setDropIndicatorShown(False)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        item = self.itemAt(event.position().toPoint())
+        if item is None:
+            self._explorer.clear_selection()
+            event.accept()
+            return
+        if (
+            event.button() == Qt.MouseButton.RightButton
+            and len(self.selectedItems()) > 1
+            and item.isSelected()
+        ):
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.selectedItems():
+            self._explorer._trigger_delete_selected()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape:
+            self._explorer.clear_selection()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def startDrag(self, supportedActions: Qt.DropAction) -> None:
         item = self.currentItem()
@@ -281,6 +312,7 @@ class ExplorerSidebar(QWidget):
     copy_folder_requested = pyqtSignal(object)  # Path
 
     # Shared / workspace signals
+    delete_items_batch_requested = pyqtSignal(list, list)  # (List[Path] folders, List[Note] notes)
     collapse_requested = pyqtSignal()
     reload_workspace_requested = pyqtSignal()
     item_drop_requested = pyqtSignal(str, object, object, bool)  # (kind, src, target_folder, is_copy)
@@ -330,7 +362,7 @@ class ExplorerSidebar(QWidget):
 
         self.add_note_btn = QPushButton(parent=header)
         self.add_note_btn.setObjectName("IconButton")
-        self.add_note_btn.setIcon(create_plus_icon("#8e8e93", size=14))
+        self.add_note_btn.setIcon(create_file_plus_icon("#8e8e93", size=15))
         self.add_note_btn.setToolTip("New Note (Ctrl+N)")
         self.add_note_btn.setFixedSize(26, 26)
         self.add_note_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -339,7 +371,7 @@ class ExplorerSidebar(QWidget):
 
         self.add_folder_btn = QPushButton(parent=header)
         self.add_folder_btn.setObjectName("IconButton")
-        self.add_folder_btn.setIcon(create_folder_icon("#8e8e93", size=14))
+        self.add_folder_btn.setIcon(create_folder_plus_icon("#8e8e93", size=15))
         self.add_folder_btn.setToolTip("New Folder (Ctrl+Shift+N)")
         self.add_folder_btn.setFixedSize(26, 26)
         self.add_folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -541,6 +573,25 @@ class ExplorerSidebar(QWidget):
             cur.setExpanded(True)
             cur = cur.parent()
 
+    def select_folder(self, folder: Path) -> None:
+        """Select and focus `folder` in the explorer tree (expanding ancestors if nested)."""
+        item = self._find_item("folder", folder)
+        if item is None:
+            return
+        parent = item.parent()
+        while parent is not None:
+            if not parent.isExpanded():
+                parent.setExpanded(True)
+            parent = parent.parent()
+        self._active_folder_target = folder
+        self.tree_widget.blockSignals(True)
+        self.tree_widget.clearSelection()
+        self.tree_widget.setCurrentItem(item)
+        item.setSelected(True)
+        self.tree_widget.blockSignals(False)
+        self.tree_widget.scrollToItem(item, QAbstractItemView.ScrollHint.EnsureVisible)
+        self.tree_widget.setFocus()
+
     def expand_folder(self, folder: Path) -> None:
         key = self._folder_key(folder)
         self._collapsed_keys.discard(key)
@@ -735,7 +786,16 @@ class ExplorerSidebar(QWidget):
 
     # ── Event Handlers ─────────────────────────────────────────────────────
 
+    def clear_selection(self) -> None:
+        """Unfocus and clear all selected folders/notes so root becomes the creation target."""
+        self._active_folder_target = None
+        self.tree_widget.clearSelection()
+        self.tree_widget.setCurrentItem(None)
+
     def _on_item_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
+        mods = QApplication.keyboardModifiers()
+        if mods & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier):
+            return
         kind = item.data(0, ROLE_KIND)
         path: Optional[Path] = item.data(0, ROLE_PATH)
         if kind == "folder" and path is not None:
@@ -820,13 +880,44 @@ class ExplorerSidebar(QWidget):
 
     # ── Context Menus ──────────────────────────────────────────────────────
 
+    def _trigger_delete_selected(self) -> None:
+        """Delete the currently selected items (single or multi-selection)."""
+        selected = self.tree_widget.selectedItems()
+        if not selected:
+            return
+        if len(selected) == 1:
+            it = selected[0]
+            if it.data(0, ROLE_KIND) == "folder":
+                folder = it.data(0, ROLE_PATH)
+                if folder is not None:
+                    self.delete_folder_requested.emit(folder)
+            elif it.data(0, ROLE_KIND) == "note":
+                note = it.data(0, ROLE_NOTE)
+                if isinstance(note, Note):
+                    self.delete_note_requested.emit(note)
+            return
+
+        folders: List[Path] = []
+        notes: List[Note] = []
+        for it in selected:
+            if it.data(0, ROLE_KIND) == "folder":
+                f = it.data(0, ROLE_PATH)
+                if f is not None:
+                    folders.append(f)
+            elif it.data(0, ROLE_KIND) == "note":
+                n = it.data(0, ROLE_NOTE)
+                if isinstance(n, Note):
+                    notes.append(n)
+        if folders or notes:
+            self.delete_items_batch_requested.emit(folders, notes)
+
     def _show_context_menu(self, pos: QPoint) -> None:
         item = self.tree_widget.itemAt(pos)
         menu = ModernContextMenu(parent=self)
 
         if item is None:
-            new_note_act = menu.addAction(create_plus_icon("#8e8e93", size=14), "New Note...")
-            new_folder_act = menu.addAction(create_folder_icon("#8e8e93", size=14), "New Folder...")
+            new_note_act = menu.addAction(create_file_plus_icon("#8e8e93", size=14), "New Note...")
+            new_folder_act = menu.addAction(create_folder_plus_icon("#8e8e93", size=14), "New Folder...")
             paste_act = None
             if self._has_clipboard:
                 menu.addSeparator()
@@ -838,6 +929,18 @@ class ExplorerSidebar(QWidget):
                 self._on_add_folder_clicked(force_root=True)
             elif paste_act is not None and action == paste_act:
                 self.paste_into_folder_requested.emit(None)
+            return
+
+        selected_items = self.tree_widget.selectedItems()
+        if len(selected_items) > 1 and item.isSelected():
+            del_batch_act = menu.addAction(
+                create_trash_icon("#ff453a", size=14),
+                f"Delete {len(selected_items)} Selected Items",
+            )
+            del_batch_act.setProperty("is_destructive", True)
+            action = menu.exec(self.tree_widget.viewport().mapToGlobal(pos))
+            if action == del_batch_act:
+                self._trigger_delete_selected()
             return
 
         kind = item.data(0, ROLE_KIND)

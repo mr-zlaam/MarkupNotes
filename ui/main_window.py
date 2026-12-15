@@ -192,6 +192,7 @@ class MainWindow(QMainWindow):
         self.explorer_sidebar.create_folder_requested.connect(self._on_create_folder)
         self.explorer_sidebar.rename_folder_requested.connect(self._on_rename_folder)
         self.explorer_sidebar.delete_folder_requested.connect(self._on_delete_folder)
+        self.explorer_sidebar.delete_items_batch_requested.connect(self._on_explorer_delete_batch)
         self.explorer_sidebar.folder_color_changed.connect(self._on_folder_color_changed)
         self.explorer_sidebar.folder_expansion_changed.connect(self._schedule_session_save)
         self.explorer_sidebar.pin_folder_requested.connect(self._on_toggle_pin_folder)
@@ -243,6 +244,7 @@ class MainWindow(QMainWindow):
         self.editor.zoom_out_requested.connect(self._on_zoom_out)
         self.editor.zoom_reset_requested.connect(self._on_zoom_reset)
         self.editor.word_wrap_toggled.connect(self._on_editor_word_wrap_toggled)
+        self.editor.view_mode_changed.connect(self._on_editor_view_mode_changed)
         self.editor.focus_received.connect(self._on_editor_focus_received)
         self.editor.pin_active_note_requested.connect(self._on_toggle_pin_active_note)
         self.editor.image_pasted.connect(self._on_editor_image_pasted)
@@ -812,6 +814,10 @@ class MainWindow(QMainWindow):
     def _on_editor_word_wrap_toggled(self, is_wrapped: bool) -> None:
         """Persist updated word wrap preference to configuration manager."""
         self.config_manager.update_editor(word_wrap=is_wrapped)
+
+    def _on_editor_view_mode_changed(self, mode: str) -> None:
+        """Persist Live / Source / Read view mode across restarts."""
+        self.config_manager.update_editor(view_mode=mode)
 
     def _show_shortcuts_cheatsheet(self) -> None:
         """Open the modern keyboard shortcuts reference cheatsheet dialog."""
@@ -1574,6 +1580,8 @@ class MainWindow(QMainWindow):
             self._current_folder = new_folder
             self._update_watcher_paths()
             self._refresh_notes()
+            if self._is_unified_sidebar() and hasattr(self, "explorer_sidebar"):
+                self.explorer_sidebar.select_folder(new_folder)
         else:
             ModernMessageDialog.show_error(
                 self,
@@ -1959,6 +1967,75 @@ class MainWindow(QMainWindow):
             self._refresh_notes()
             self.backup_panel.refresh_status()
             self.backup_panel.schedule_auto_backup()
+
+    def _on_explorer_delete_batch(self, folders: List[Path], notes: List[Note]) -> None:
+        """Delete multiple selected folders and/or notes from the unified Explorer."""
+        folder_set = set(folders)
+        # Skip subfolders whose ancestor folder is already in folder_set
+        top_folders = [
+            f for f in folders
+            if not any(anc in folder_set for anc in f.parents)
+        ]
+        # Skip notes that live inside a folder already being deleted
+        top_notes = [
+            n for n in notes
+            if not any(anc in folder_set for anc in n.path.parents)
+        ]
+        total_count = len(top_folders) + len(top_notes)
+        if total_count == 0:
+            return
+
+        confirmed = True
+        if self.config_manager.settings.general.confirm_delete:
+            confirmed = ModernConfirmDialog.ask(
+                self,
+                title=f"Delete {total_count} Items",
+                message=(
+                    f"Are you sure you want to delete {total_count} selected item"
+                    f"{'s' if total_count != 1 else ''}? They will be moved to Trash."
+                ),
+                confirm_text="Delete",
+                is_destructive=True,
+            )
+        if not confirmed:
+            return
+
+        for f in top_folders:
+            self.config_manager.set_folder_color(f.name, None)
+            self.config_manager.remove_folder_pin(self._serialize_workspace_path(f))
+            self.editor.invalidate_folder_cache(f)
+            for tab_p in list(self.editor.tab_bar.all_paths()):
+                if f in tab_p.parents:
+                    self._on_tab_close_requested(tab_p)
+        if top_folders:
+            self.storage.delete_folders_batch(top_folders)
+            if self._current_folder is not None and (
+                self._current_folder in folder_set
+                or any(anc in folder_set for anc in self._current_folder.parents)
+            ):
+                self._current_folder = None
+
+        note_paths = [n.path for n in top_notes]
+        for n in top_notes:
+            self.config_manager.set_note_color(str(n.path), None)
+            self.config_manager.remove_note_pin(self._serialize_workspace_path(n.path))
+            self.editor.invalidate_note_cache(n.path)
+            if any(p == n.path for p in self.editor.tab_bar.all_paths()):
+                self._on_tab_close_requested(n.path)
+        if note_paths:
+            self.storage.delete_notes_batch(note_paths)
+
+        sort_order = self._get_sort_order()
+        self.sidebar.set_pinned_folders(self.config.general.pinned_folders)
+        self.sidebar.set_folders(
+            self.storage.get_folders(sort_order=sort_order),
+            current_selection=self._current_folder,
+            sort_order=sort_order,
+        )
+        self._update_watcher_paths()
+        self._refresh_notes()
+        self.backup_panel.refresh_status()
+        self.backup_panel.schedule_auto_backup()
 
     def _on_select_all_notes_requested(self) -> None:
         """Enter selection mode on notes list from sidebar All Notes right-click."""

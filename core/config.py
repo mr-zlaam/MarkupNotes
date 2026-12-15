@@ -61,6 +61,7 @@ class EditorConfig:
     sticky_scroll: bool = True
     readable_line_length: bool = True
     readable_line_width: int = 860
+    view_mode: str = "live"  # "live", "source", or "read"
 
 
 @dataclass
@@ -152,6 +153,9 @@ class AppSettings:
         )
 
         ed_data = data.get("editor", {})
+        raw_view_mode = str(ed_data.get("view_mode", "live")).strip().lower()
+        if raw_view_mode not in ("live", "source", "read"):
+            raw_view_mode = "live"
         ed = EditorConfig(
             font_family=str(ed_data.get("font_family", "System")),
             font_size=int(ed_data.get("font_size", 12)),
@@ -164,6 +168,7 @@ class AppSettings:
             sticky_scroll=bool(ed_data.get("sticky_scroll", True)),
             readable_line_length=bool(ed_data.get("readable_line_length", True)),
             readable_line_width=max(860, min(1400, int(ed_data.get("readable_line_width", 860)))),
+            view_mode=raw_view_mode,
         )
 
         md_data = data.get("markdown", {})
@@ -379,6 +384,7 @@ class ConfigManager:
         sticky_scroll: Optional[bool] = None,
         readable_line_length: Optional[bool] = None,
         readable_line_width: Optional[int] = None,
+        view_mode: Optional[str] = None,
     ) -> None:
         """Update and save editor configuration."""
         if font_family is not None:
@@ -403,6 +409,8 @@ class ConfigManager:
             self.settings.editor.readable_line_length = bool(readable_line_length)
         if readable_line_width is not None and 860 <= readable_line_width <= 1400:
             self.settings.editor.readable_line_width = int(readable_line_width)
+        if view_mode in ("live", "source", "read"):
+            self.settings.editor.view_mode = view_mode
         self.save()
 
     def update_general(

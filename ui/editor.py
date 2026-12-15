@@ -346,6 +346,7 @@ class MarkdownEditor(QTextEdit):
     zoom_reset_requested = pyqtSignal()
     zoom_changed = pyqtSignal(int)
     word_wrap_toggled = pyqtSignal(bool)
+    view_mode_changed = pyqtSignal(str)
     focus_received = pyqtSignal()
     pin_active_note_requested = pyqtSignal()
     image_pasted = pyqtSignal()
@@ -5886,6 +5887,7 @@ class EditorPanel(QWidget):
     zoom_reset_requested = pyqtSignal()
     zoom_changed = pyqtSignal(int)
     word_wrap_toggled = pyqtSignal(bool)
+    view_mode_changed = pyqtSignal(str)
     focus_received = pyqtSignal()
     pin_active_note_requested = pyqtSignal()
     image_pasted = pyqtSignal()
@@ -6969,14 +6971,17 @@ class EditorPanel(QWidget):
         char_unit = "character" if chars == 1 else "characters"
         self.word_count_label.setText(f"{words} {word_unit}  ·  {chars} {char_unit}")
 
-    def set_view_mode(self, mode: str) -> None:
+    def set_view_mode(self, mode: str, *, emit_signal: bool = True) -> None:
         """Switch the editor between 'live', 'source', and 'read' modes and update footer pills."""
         if mode not in ("live", "source", "read"):
             return
+        changed = self.editor.view_mode != mode
         self.editor.set_view_mode(mode)
         for m_id, btn in self._mode_buttons.items():
             btn.setChecked(m_id == mode)
         self._apply_footer_styles()
+        if emit_signal and changed:
+            self.view_mode_changed.emit(mode)
 
     def _apply_footer_styles(self) -> None:
         """Apply theme-aware colors to the bottom-right editor footer and mode switcher."""
@@ -7170,6 +7175,9 @@ class EditorPanel(QWidget):
                 self.editor._sync_viewport_overlays()
             if hasattr(self, "breadcrumb_bar"):
                 self.breadcrumb_bar.set_enabled_by_setting(getattr(config.editor, "show_breadcrumbs", True))
+            cfg_view_mode = getattr(config.editor, "view_mode", "live")
+            if cfg_view_mode in ("live", "source", "read") and self.editor.view_mode != cfg_view_mode:
+                self.set_view_mode(cfg_view_mode, emit_signal=False)
 
         # Scale status/metadata labels & chrome only when scale or theme changed
         chrome_sig = (ui_scale, pal.name)
