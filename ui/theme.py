@@ -679,8 +679,12 @@ DARK_THEME_QSS = build_theme_qss(DARK_PALETTE)
 TOOLTIP_QSS = get_tooltip_qss(DARK_PALETTE)
 
 
+_LAST_APPLIED_THEME_KEY = None
+
+
 def apply_theme(app, ui_scale: float = 1.0, theme: str = "system") -> ThemePalette:
     """Apply the application-wide palette styling and ensure assets with optional UI scaling."""
+    global _LAST_APPLIED_THEME_KEY
     from PyQt6.QtGui import QColor, QPalette
     from PyQt6.QtWidgets import QStyleFactory, QToolTip
     from utils.cursors import install_global_button_cursor_filter
@@ -689,6 +693,11 @@ def apply_theme(app, ui_scale: float = 1.0, theme: str = "system") -> ThemePalet
     palette = set_active_theme(theme, app=app)
     if app is None:
         return palette
+
+    theme_key = (id(app), palette.name, round(float(ui_scale), 3), bool(app.styleSheet()))
+    if theme_key == _LAST_APPLIED_THEME_KEY:
+        return palette
+    _LAST_APPLIED_THEME_KEY = theme_key
 
     # Ensure clean cross-platform Fusion base style so Linux desktop plugins
     # (e.g. qt6ct, GTK) cannot force yellow system palettes (#ffffdc) on tooltips.

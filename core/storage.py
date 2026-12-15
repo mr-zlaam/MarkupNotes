@@ -25,17 +25,51 @@ class StorageManager:
         self.root_dir = root_dir if root_dir is not None else get_default_notes_dir()
         self.root_dir.mkdir(parents=True, exist_ok=True)
 
+    def _scan_dir_tree(
+        self,
+        collect_folders: bool = True,
+        collect_notes: bool = True,
+    ) -> Tuple[List[Path], List[Note]]:
+        """Fast single-pass os.scandir() traversal skipping dot-dirs and image folders."""
+        folders: List[Path] = []
+        notes: List[Note] = []
+        stack: List[Path] = [self.root_dir]
+        while stack:
+            cur_dir = stack.pop()
+            try:
+                with os.scandir(cur_dir) as entries:
+                    for entry in entries:
+                        name = entry.name
+                        if name.startswith("."):
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            if name.lower() == "images":
+                                continue
+                            sub = Path(entry.path)
+                            if collect_folders:
+                                folders.append(sub)
+                            stack.append(sub)
+                        elif collect_notes and name.endswith(".md") and entry.is_file(follow_symlinks=False):
+                            note = Note.from_file(Path(entry.path))
+                            if note is not None:
+                                notes.append(note)
+            except (PermissionError, FileNotFoundError, OSError):
+                continue
+        return folders, notes
+
+    def scan_workspace(
+        self, sort_order: str = DEFAULT_SORT_ORDER
+    ) -> Tuple[List[Path], List[Note]]:
+        """Return (sorted_folders, sorted_notes) in one filesystem walk."""
+        folders, notes = self._scan_dir_tree(collect_folders=True, collect_notes=True)
+        return (
+            sort_folders(folders, sort_order=sort_order),
+            sort_notes(notes, sort_order=sort_order),
+        )
+
     def get_folders(self, sort_order: str = DEFAULT_SORT_ORDER) -> List[Path]:
         """Return all subdirectories under root_dir recursively sorted per sort_order."""
-        folders: List[Path] = []
-        try:
-            for item in self.root_dir.rglob("*"):
-                if item.is_dir():
-                    rel_parts = item.relative_to(self.root_dir).parts
-                    if not any(part.startswith(".") or part.lower() == "images" for part in rel_parts):
-                        folders.append(item)
-        except (PermissionError, FileNotFoundError):
-            pass
+        folders, _ = self._scan_dir_tree(collect_folders=True, collect_notes=False)
         return sort_folders(folders, sort_order=sort_order)
 
     def create_folder(
@@ -75,17 +109,7 @@ class StorageManager:
         Returns notes sorted according to `sort_order`.
         """
         if folder is None:
-            notes: List[Note] = []
-            try:
-                for file_path in self.root_dir.rglob("*.md"):
-                    rel_parts = file_path.relative_to(self.root_dir).parts
-                    if any(part.startswith(".") for part in rel_parts):
-                        continue
-                    note = Note.from_file(file_path)
-                    if note is not None:
-                        notes.append(note)
-            except (PermissionError, OSError):
-                return []
+            _, notes = self._scan_dir_tree(collect_folders=False, collect_notes=True)
             return sort_notes(notes, sort_order=sort_order)
 
         if not folder.exists() or not folder.is_dir():

@@ -521,6 +521,31 @@ class ExplorerSidebar(QWidget):
             self._sort_order = normalize_sort_order(sort_order)
         self._rebuild_tree()
 
+    def set_workspace_state(
+        self,
+        *,
+        root_dir: Optional[Path],
+        collapsed_folders: List[str],
+        pinned_folders: List[str],
+        pinned_notes: List[str],
+        folder_colors: Dict[str, str],
+        note_colors: Dict[str, str],
+        folders: List[Path],
+        notes: List[Note],
+        sort_order: str,
+    ) -> None:
+        """Apply all workspace metadata and tree items in a single rebuild pass."""
+        self._root_dir = root_dir
+        self._collapsed_keys = set(collapsed_folders)
+        self._pinned_folder_keys = list(pinned_folders)
+        self._pinned_note_keys = list(pinned_notes)
+        self._folder_colors = dict(folder_colors)
+        self._note_colors = dict(note_colors)
+        self._folders = list(folders)
+        self._notes = list(notes)
+        self._sort_order = normalize_sort_order(sort_order)
+        self._rebuild_tree()
+
     def select_note_by_path(self, path_str: Optional[str], emit_signal: bool = False) -> None:
         """Highlight the given note path in the tree and expand its ancestor folders."""
         self._active_note_path = path_str

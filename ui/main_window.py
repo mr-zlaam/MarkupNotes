@@ -1022,13 +1022,13 @@ class MainWindow(QMainWindow):
                 self._apply_ui_scale(self.config.general.ui_scale)
             sort_order = self._get_sort_order()
             self._applied_sort_order = sort_order
-            folders = self.storage.get_folders(sort_order=sort_order)
+            folders, all_notes = self.storage.scan_workspace(sort_order=sort_order)
 
             # If an initial file or directory was requested (CLI or file manager), it takes priority
             if self._initial_path is not None:
-                self._sync_explorer_sidebar()
-                self._update_watcher_paths()
-                self._refresh_notes()
+                self._sync_explorer_sidebar(folders=folders, all_notes=all_notes)
+                QTimer.singleShot(0, lambda f=folders: self._update_watcher_paths(folders=f))
+                self._refresh_notes(sync_explorer=False)
                 self.open_file_or_folder(self._initial_path)
                 return
 
@@ -1051,8 +1051,8 @@ class MainWindow(QMainWindow):
                         restored_folder = cand_note.parent
 
             self._current_folder = restored_folder
-            self._sync_explorer_sidebar()
-            self._update_watcher_paths()
+            self._sync_explorer_sidebar(folders=folders, all_notes=all_notes)
+            QTimer.singleShot(0, lambda f=folders: self._update_watcher_paths(folders=f))
 
             defer_large_startup_note = False
             if restored_note is not None:
@@ -1080,7 +1080,18 @@ class MainWindow(QMainWindow):
                     )
 
             should_emit_initial = (restored_note is not None) and (not defer_large_startup_note)
-            self._refresh_notes(
+            raw_folder_notes = (
+                [n for n in all_notes if n.path.parent == restored_folder]
+                if restored_folder is not None
+                else all_notes
+            )
+            self._all_current_notes = sort_notes(
+                raw_folder_notes,
+                sort_order=sort_order,
+                pinned_keys=self.config.general.pinned_notes,
+                root_dir=self.storage.root_dir,
+            )
+            self._apply_note_list_view(
                 preserve_path=str(restored_note) if restored_note is not None else None,
                 emit_selection=should_emit_initial,
             )
@@ -1219,10 +1230,11 @@ class MainWindow(QMainWindow):
         if folder_path:
             self.open_file_or_folder(Path(folder_path))
 
-    def _update_watcher_paths(self) -> None:
+    def _update_watcher_paths(self, folders: Optional[List[Path]] = None) -> None:
         """Update watched directories for external modifications."""
         dirs_to_watch = [str(self.storage.root_dir)]
-        for f in self.storage.get_folders():
+        folder_list = folders if folders is not None else self.storage.get_folders()
+        for f in folder_list:
             dirs_to_watch.append(str(f))
         current_watched = self.watcher.directories()
         if current_watched:
@@ -1296,7 +1308,12 @@ class MainWindow(QMainWindow):
             self._current_note = None
             self.editor.load_note(None)
 
-    def _refresh_notes(self, preserve_path: Optional[str] = None, emit_selection: bool = True) -> None:
+    def _refresh_notes(
+        self,
+        preserve_path: Optional[str] = None,
+        emit_selection: bool = True,
+        sync_explorer: bool = True,
+    ) -> None:
         """Reload notes for the current folder using active pin order and sort order."""
         raw_notes = self.storage.list_notes(
             self._current_folder,
@@ -1309,7 +1326,8 @@ class MainWindow(QMainWindow):
             root_dir=self.storage.root_dir,
         )
         self._apply_note_list_view(preserve_path=preserve_path, emit_selection=emit_selection)
-        self._sync_explorer_sidebar()
+        if sync_explorer:
+            self._sync_explorer_sidebar()
 
     def _upsert_current_note_in_list(self, old_path: Path, updated_note: Note) -> None:
         """Update or insert a note inside `_all_current_notes` without rescanning disk."""
@@ -1856,20 +1874,32 @@ class MainWindow(QMainWindow):
         self.backup_panel.refresh_status()
         self.backup_panel.schedule_auto_backup()
 
-    def _sync_explorer_sidebar(self) -> None:
+    def _sync_explorer_sidebar(
+        self,
+        folders: Optional[List[Path]] = None,
+        all_notes: Optional[List[Note]] = None,
+    ) -> None:
         """Populate and synchronize the unified ExplorerSidebar with current vault data."""
         if not hasattr(self, "explorer_sidebar"):
             return
         sort_order = self._get_sort_order()
-        self.explorer_sidebar.set_root_dir(self.storage.root_dir)
-        self.explorer_sidebar.set_collapsed_folders(self.config.session.collapsed_folders)
-        self.explorer_sidebar.set_pinned_folders(self.config.general.pinned_folders)
-        self.explorer_sidebar.set_pinned_notes(self.config.general.pinned_notes)
-        self.explorer_sidebar.set_folder_colors(self.config.appearance.folder_colors)
-        self.explorer_sidebar.set_note_colors(self.config.appearance.note_colors)
-        folders = self.storage.get_folders(sort_order=sort_order)
-        all_notes = self.storage.list_notes(folder=None, sort_order=sort_order)
-        self.explorer_sidebar.set_data(folders, all_notes, sort_order=sort_order)
+        if folders is None or all_notes is None:
+            scanned_folders, scanned_notes = self.storage.scan_workspace(sort_order=sort_order)
+            if folders is None:
+                folders = scanned_folders
+            if all_notes is None:
+                all_notes = scanned_notes
+        self.explorer_sidebar.set_workspace_state(
+            root_dir=self.storage.root_dir,
+            collapsed_folders=self.config.session.collapsed_folders,
+            pinned_folders=self.config.general.pinned_folders,
+            pinned_notes=self.config.general.pinned_notes,
+            folder_colors=self.config.appearance.folder_colors,
+            note_colors=self.config.appearance.note_colors,
+            folders=folders,
+            notes=all_notes,
+            sort_order=sort_order,
+        )
         if self._current_note is not None:
             self.explorer_sidebar.select_note_by_path(str(self._current_note.path), emit_signal=False)
 

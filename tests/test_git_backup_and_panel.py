@@ -265,10 +265,10 @@ class TestGitBackupAndPanel(unittest.TestCase):
         self.assertTrue(hasattr(window.editor, "backup_btn"))
         self.assertTrue(window.editor.backup_btn.isEnabled())
 
-        # Initial splitter sizes: 4 panes, index 3 (backup_panel) is 0
+        # Initial splitter sizes: 3 panes, index 2 (backup_panel) is 0
         sizes = window.splitter.sizes()
-        self.assertEqual(len(sizes), 4)
-        self.assertEqual(sizes[3], 0)
+        self.assertEqual(len(sizes), 3)
+        self.assertEqual(sizes[2], 0)
 
         # Clicking backup button slides the panel open
         import time
@@ -279,7 +279,7 @@ class TestGitBackupAndPanel(unittest.TestCase):
             QApplication.processEvents()
             time.sleep(0.01)
         new_sizes = window.splitter.sizes()
-        self.assertTrue(new_sizes[3] >= 280)
+        self.assertTrue(new_sizes[2] >= 280)
 
         # Clicking again slides it closed
         window.editor.backup_btn.click()
@@ -288,7 +288,7 @@ class TestGitBackupAndPanel(unittest.TestCase):
             QApplication.processEvents()
             time.sleep(0.01)
         closed_sizes = window.splitter.sizes()
-        self.assertEqual(closed_sizes[3], 0)
+        self.assertEqual(closed_sizes[2], 0)
 
         # Test change count badge indicator
         window.editor.set_backup_changes_count(3)
