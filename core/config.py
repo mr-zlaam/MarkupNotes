@@ -30,10 +30,7 @@ class WindowConfig:
 @dataclass
 class LayoutConfig:
     folders_visible: bool = True
-    notes_list_visible: bool = True
-    folders_width: int = 190
-    notes_list_width: int = 280
-    sidebar_layout: str = "two_pane"  # "two_pane" or "unified_tree"
+    folders_width: int = 260
     unified_sidebar_width: int = 260
 
 
@@ -140,15 +137,9 @@ class AppSettings:
         )
 
         lay_data = data.get("layout", {})
-        raw_layout = str(lay_data.get("sidebar_layout", "two_pane"))
-        if raw_layout not in ("two_pane", "unified_tree"):
-            raw_layout = "two_pane"
         lay = LayoutConfig(
             folders_visible=bool(lay_data.get("folders_visible", True)),
-            notes_list_visible=bool(lay_data.get("notes_list_visible", True)),
-            folders_width=int(lay_data.get("folders_width", 190)),
-            notes_list_width=int(lay_data.get("notes_list_width", 280)),
-            sidebar_layout=raw_layout,
+            folders_width=int(lay_data.get("folders_width", 260)),
             unified_sidebar_width=int(lay_data.get("unified_sidebar_width", 260)),
         )
 
@@ -299,23 +290,14 @@ class ConfigManager:
     def update_layout(
         self,
         folders_visible: Optional[bool] = None,
-        notes_list_visible: Optional[bool] = None,
         folders_width: Optional[int] = None,
-        notes_list_width: Optional[int] = None,
-        sidebar_layout: Optional[str] = None,
         unified_sidebar_width: Optional[int] = None,
     ) -> None:
         """Update and save layout settings."""
         if folders_visible is not None:
             self.settings.layout.folders_visible = folders_visible
-        if notes_list_visible is not None:
-            self.settings.layout.notes_list_visible = notes_list_visible
         if folders_width is not None and folders_width > 50:
             self.settings.layout.folders_width = folders_width
-        if notes_list_width is not None and notes_list_width > 50:
-            self.settings.layout.notes_list_width = notes_list_width
-        if sidebar_layout in ("two_pane", "unified_tree"):
-            self.settings.layout.sidebar_layout = sidebar_layout
         if unified_sidebar_width is not None and unified_sidebar_width > 50:
             self.settings.layout.unified_sidebar_width = unified_sidebar_width
         self.save()

@@ -3,10 +3,9 @@
 from ui.context_menu import ModernContextMenu
 from ui.dialogs import ModernConfirmDialog, ModernInputDialog
 from ui.editor import EditorPanel, MarkdownEditor
+from ui.explorer_sidebar import ExplorerSidebar
 from ui.highlighter import MarkdownHighlighter
 from ui.main_window import MainWindow
-from ui.note_list import NoteListPanel
-from ui.sidebar import FolderSidebar
 from ui.slash_menu import SlashCommandPalette
 from ui.theme import (
     DARK_PALETTE,
@@ -24,6 +23,7 @@ from ui.theme import (
 __all__ = [
     "DARK_PALETTE",
     "EditorPanel",
+    "ExplorerSidebar",
     "LIGHT_PALETTE",
     "MainWindow",
     "MarkdownEditor",
@@ -31,9 +31,7 @@ __all__ = [
     "ModernConfirmDialog",
     "ModernContextMenu",
     "ModernInputDialog",
-    "NoteListPanel",
     "PALETTES",
-    "FolderSidebar",
     "SlashCommandPalette",
     "ThemePalette",
     "apply_theme",

@@ -90,7 +90,7 @@ class TestOutlinePanel(unittest.TestCase):
                 QApplication.processEvents()
                 time.sleep(0.01)
 
-            self.assertGreaterEqual(window.splitter.sizes()[3], 240)
+            self.assertGreaterEqual(window.splitter.sizes()[2], 240)
             self.assertIs(window.right_sidebar.currentWidget(), window.outline_panel)
             self.assertEqual(window.outline_panel.tree.topLevelItemCount(), 1)
 
@@ -120,7 +120,7 @@ class TestOutlinePanel(unittest.TestCase):
             while window._active_pane_anim is not None and time.time() < deadline:
                 QApplication.processEvents()
                 time.sleep(0.01)
-            self.assertEqual(window.splitter.sizes()[3], 0)
+            self.assertEqual(window.splitter.sizes()[2], 0)
 
             window.close()
 

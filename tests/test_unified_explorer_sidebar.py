@@ -27,15 +27,14 @@ class TestUnifiedExplorerSidebar(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._app = QApplication.instance() or QApplication(sys.argv)
 
-    def test_config_persists_sidebar_layout(self) -> None:
+    def test_config_persists_unified_sidebar_width(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "settings.json"
             mgr = ConfigManager(config_file=cfg_path)
-            self.assertEqual(mgr.settings.layout.sidebar_layout, "two_pane")
+            self.assertEqual(mgr.settings.layout.unified_sidebar_width, 260)
 
-            mgr.update_layout(sidebar_layout="unified_tree", unified_sidebar_width=310)
+            mgr.update_layout(unified_sidebar_width=310)
             reloaded = ConfigManager(config_file=cfg_path)
-            self.assertEqual(reloaded.settings.layout.sidebar_layout, "unified_tree")
             self.assertEqual(reloaded.settings.layout.unified_sidebar_width, 310)
 
     def test_explorer_tree_population_filter_and_selection(self) -> None:
@@ -78,24 +77,16 @@ class TestUnifiedExplorerSidebar(unittest.TestCase):
             self.assertEqual(explorer.tree_widget.topLevelItemCount(), 1)
             self.assertEqual(explorer.tree_widget.topLevelItem(0).text(0), "Projects")
 
-    def test_main_window_switches_between_two_pane_and_unified_tree(self) -> None:
+    def test_main_window_uses_unified_explorer_3pane_splitter(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             storage = StorageManager(root_dir=Path(tmp))
             cfg = ConfigManager(config_file=Path(tmp) / ".cfg.json")
             win = MainWindow(storage_manager=storage, config_manager=cfg)
             try:
-                self.assertIs(win.left_sidebar_stack.currentWidget(), win.sidebar)
-                self.assertFalse(win.note_list.isHidden())
-
-                win.config_manager.update_layout(sidebar_layout="unified_tree")
-                win.apply_sidebar_layout("unified_tree")
-                self.assertIs(win.left_sidebar_stack.currentWidget(), win.explorer_sidebar)
-                self.assertTrue(win.note_list.isHidden())
-
-                win.config_manager.update_layout(sidebar_layout="two_pane")
-                win.apply_sidebar_layout("two_pane")
-                self.assertIs(win.left_sidebar_stack.currentWidget(), win.sidebar)
-                self.assertFalse(win.note_list.isHidden())
+                self.assertEqual(win.splitter.count(), 3)
+                self.assertIs(win.splitter.widget(0), win.explorer_sidebar)
+                self.assertIs(win.splitter.widget(1), win.editor)
+                self.assertIs(win.splitter.widget(2), win.right_sidebar)
             finally:
                 win.close()
 
@@ -115,7 +106,6 @@ class TestUnifiedExplorerSidebar(unittest.TestCase):
 
             cfg = ConfigManager(config_file=root / ".cfg.json")
             cfg.settings.general.confirm_delete = False
-            cfg.settings.layout.sidebar_layout = "unified_tree"
             win = MainWindow(storage_manager=StorageManager(root_dir=root), config_manager=cfg)
             win.resize(1100, 700)
             win.show()
