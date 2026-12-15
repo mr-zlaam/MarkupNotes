@@ -245,7 +245,7 @@ class EditorTabBar(QWidget):
             f"""
             QWidget#EditorTabBarContainer {{
                 background-color: {pal.bg_tab_bar};
-                border-bottom: 1px solid {pal.border_subtle};
+                border-bottom: 1px solid {pal.border_default};
             }}
             QTabBar#EditorTabBar {{
                 background: transparent;
@@ -255,10 +255,11 @@ class EditorTabBar(QWidget):
                 background-color: {pal.bg_tab_bar};
                 color: {pal.text_dim};
                 border: none;
-                border-right: 1px solid {pal.bg_surface};
+                border-right: 1px solid {pal.border_subtle};
                 padding: 0px 8px 0px 12px;
                 min-width: 100px;
-                height: 33px;
+                height: 32px;
+                margin-top: 2px;
                 font-size: 12px;
             }}
             QTabBar#EditorTabBar::tab:hover {{
@@ -268,7 +269,14 @@ class EditorTabBar(QWidget):
             QTabBar#EditorTabBar::tab:selected {{
                 background-color: {pal.bg_editor};
                 color: {pal.text_primary};
-                border-bottom: 2px solid {pal.accent};
+                border-top: 1px solid {pal.border_default};
+                border-left: 1px solid {pal.border_default};
+                border-right: 1px solid {pal.border_default};
+                border-bottom: 1px solid {pal.bg_editor};
+                border-top-left-radius: 7px;
+                border-top-right-radius: 7px;
+                margin-top: 1px;
+                height: 33px;
                 font-weight: 500;
             }}
             QTabBar#EditorTabBar QToolButton {{

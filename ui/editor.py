@@ -4840,6 +4840,14 @@ class MarkdownEditor(QTextEdit):
             self.viewport().update()
         super().leaveEvent(event)
 
+    def event(self, event: QEvent) -> bool:
+        """Forward wheel events in the side viewport margins so scrolling works everywhere."""
+        if event.type() == QEvent.Type.Wheel and isinstance(event, QWheelEvent):
+            if not self.viewport().geometry().contains(event.position().toPoint()):
+                self.wheelEvent(event)
+                return True
+        return super().event(event)
+
     def wheelEvent(self, event: QWheelEvent) -> None:
         """Handle horizontal scrolling on tables and code blocks with trackpad or Shift+Wheel, and Ctrl+Wheel zooming."""
         if self.slash_palette.isVisible():
@@ -6912,7 +6920,8 @@ class EditorPanel(QWidget):
             h_pad = getattr(config.editor, "horizontal_padding", 36)
             scaled_h_pad = max(8, int(round(h_pad * ui_scale)))
             readable_line = bool(getattr(config.editor, "readable_line_length", True))
-            typo_sig = (scaled_font_size, eff_family, scaled_h_pad, readable_line, ui_scale, pal.name)
+            readable_width = int(getattr(config.editor, "readable_line_width", 760))
+            typo_sig = (scaled_font_size, eff_family, scaled_h_pad, readable_line, readable_width, ui_scale, pal.name)
             typo_changed = typo_sig != getattr(self, "_last_typo_sig", None)
 
             if typo_changed:
@@ -6949,6 +6958,7 @@ class EditorPanel(QWidget):
                 """)
                 self.editor._horizontal_padding = scaled_h_pad
                 self.editor._readable_line_length = readable_line
+                self.editor._max_readable_width = readable_width
                 self.editor._refresh_editor_style(force=True)
                 self.editor.sticky_scroll.set_horizontal_padding(max(4, int(round(4 * ui_scale))))
                 self.editor._update_bottom_overscroll_margin()

@@ -58,6 +58,7 @@ class EditorConfig:
     show_breadcrumbs: bool = True
     sticky_scroll: bool = True
     readable_line_length: bool = True
+    readable_line_width: int = 760
 
 
 @dataclass
@@ -155,6 +156,7 @@ class AppSettings:
             show_breadcrumbs=bool(ed_data.get("show_breadcrumbs", True)),
             sticky_scroll=bool(ed_data.get("sticky_scroll", True)),
             readable_line_length=bool(ed_data.get("readable_line_length", True)),
+            readable_line_width=int(ed_data.get("readable_line_width", 760)),
         )
 
         md_data = data.get("markdown", {})
@@ -363,6 +365,7 @@ class ConfigManager:
         show_breadcrumbs: Optional[bool] = None,
         sticky_scroll: Optional[bool] = None,
         readable_line_length: Optional[bool] = None,
+        readable_line_width: Optional[int] = None,
     ) -> None:
         """Update and save editor configuration."""
         if font_family is not None:
@@ -385,6 +388,8 @@ class ConfigManager:
             self.settings.editor.sticky_scroll = bool(sticky_scroll)
         if readable_line_length is not None:
             self.settings.editor.readable_line_length = bool(readable_line_length)
+        if readable_line_width is not None and 480 <= readable_line_width <= 1400:
+            self.settings.editor.readable_line_width = int(readable_line_width)
         self.save()
 
     def update_general(

@@ -637,16 +637,16 @@ class ModernSettingsDialog(QDialog):
         self.setting_rows.append(r2)
 
         # 3. Horizontal Padding
-        pad_spin = QSpinBox()
-        pad_spin.setRange(16, 160)
-        pad_spin.setSingleStep(4)
-        pad_spin.setValue(getattr(cfg.editor, "horizontal_padding", 36))
-        pad_spin.setSuffix(" px")
-        self._spin_boxes.append(pad_spin)
-        pad_spin.valueChanged.connect(self._on_horizontal_padding_changed)
-        r_pad = SettingRow("Horizontal Padding", "Left and right side margins of the editor canvas (default 36 px)", pad_spin)
-        layout.addWidget(r_pad)
-        self.setting_rows.append(r_pad)
+        width_spin = QSpinBox()
+        width_spin.setRange(480, 1400)
+        width_spin.setSingleStep(20)
+        width_spin.setValue(getattr(cfg.editor, "readable_line_width", 760))
+        width_spin.setSuffix(" px")
+        self._spin_boxes.append(width_spin)
+        width_spin.valueChanged.connect(self._on_readable_line_width_changed)
+        r_width = SettingRow("Readable Line Width", "Maximum width of the centered editor text column (default 760 px)", width_spin)
+        layout.addWidget(r_width)
+        self.setting_rows.append(r_width)
 
         # 4. Word Wrap
         wrap_toggle = ToggleSwitch(checked=cfg.editor.word_wrap)
@@ -861,8 +861,8 @@ class ModernSettingsDialog(QDialog):
         self.config_manager.update_editor(line_height=val)
         self.settings_updated.emit()
 
-    def _on_horizontal_padding_changed(self, pad: int) -> None:
-        self.config_manager.update_editor(horizontal_padding=pad)
+    def _on_readable_line_width_changed(self, width: int) -> None:
+        self.config_manager.update_editor(readable_line_width=width)
         self.settings_updated.emit()
 
     def _on_word_wrap_toggled(self, checked: bool) -> None:
