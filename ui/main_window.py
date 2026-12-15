@@ -7,7 +7,7 @@ import time
 from typing import List, Optional, Union
 
 from PyQt6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QTimer, QVariantAnimation, Qt
-from PyQt6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent, QIcon, QKeyEvent, QKeySequence, QShortcut
+from PyQt6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent, QIcon, QKeyEvent, QKeySequence, QPainter, QPixmap, QShortcut
 from PyQt6.QtWidgets import QApplication, QMainWindow, QMessageBox, QSplitter, QStackedWidget, QWidget
 
 from core.config import ConfigManager
@@ -36,6 +36,22 @@ from utils.paths import (
 from utils.sorting import normalize_sort_order, sort_notes
 
 ZOOM_STEPS: tuple[float, ...] = (0.75, 0.85, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0)
+
+
+class _DrawerSlideOverlay(QWidget):
+    """Lightweight pixmap overlay for 60fps butter-smooth right-sidebar slide animations."""
+
+    def __init__(self, pixmap: QPixmap, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._pixmap = pixmap
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def paintEvent(self, _event) -> None:
+        if self._pixmap.isNull():
+            return
+        painter = QPainter(self)
+        painter.drawPixmap(0, 0, self._pixmap)
+        painter.end()
 
 
 class MainWindow(QMainWindow):
@@ -1897,36 +1913,57 @@ class MainWindow(QMainWindow):
         total_w = sum(sizes)
         if pane_index == 3:
             folders_w, notes_w = sizes[0], sizes[1]
-            self.backup_panel._is_sliding = True
-            self.outline_panel._is_sliding = True
-            self.right_sidebar.setMinimumWidth(0)
+            h = max(100, self.splitter.height())
+            if hasattr(self, "_drawer_overlay") and self._drawer_overlay is not None:
+                self._drawer_overlay.hide()
+                self._drawer_overlay.deleteLater()
+                self._drawer_overlay = None
+
+            if target_w > 0:
+                self.right_sidebar.setMinimumWidth(0)
+                self.right_sidebar.resize(target_w, h)
+                if self.right_sidebar.currentWidget() is self.backup_panel:
+                    self.backup_panel.refresh_status()
+                else:
+                    self._refresh_outline_panel()
+                snap = self.right_sidebar.grab()
+                drawer_w = target_w
+                start_x = total_w
+                end_x = total_w - target_w
+            else:
+                snap = self.right_sidebar.grab()
+                drawer_w = max(1, start_w)
+                start_x = total_w - drawer_w
+                end_x = total_w
+                self.right_sidebar.setMinimumWidth(0)
+                self.splitter.setSizes([folders_w, notes_w, max(200, total_w - folders_w - notes_w), 0])
+
+            overlay = _DrawerSlideOverlay(snap, parent=self.splitter)
+            overlay.setGeometry(start_x, 0, drawer_w, h)
+            overlay.show()
+            overlay.raise_()
+            self._drawer_overlay = overlay
+
             anim = QVariantAnimation(self)
             anim.setDuration(180)
-            anim.setStartValue(start_w)
-            anim.setEndValue(target_w)
+            anim.setStartValue(start_x)
+            anim.setEndValue(end_x)
             anim.setEasingCurve(QEasingCurve.Type.OutQuart)
-
-            def _on_backup_step(val: object) -> None:
-                curr_w = int(val)
-                editor_w = max(200, total_w - folders_w - notes_w - curr_w)
-                self.splitter.setSizes([folders_w, notes_w, editor_w, curr_w])
+            anim.valueChanged.connect(lambda val: overlay.move(int(val), 0))
 
             def _on_backup_finish() -> None:
                 self._active_pane_anim = None
-                self.backup_panel._is_sliding = False
-                self.outline_panel._is_sliding = False
-                editor_w = max(200, total_w - folders_w - notes_w - target_w)
-                self.splitter.setSizes([folders_w, notes_w, editor_w, target_w])
+                if getattr(self, "_drawer_overlay", None) is overlay:
+                    self._drawer_overlay = None
+                overlay.hide()
+                overlay.deleteLater()
                 if target_w > 0:
-                    if self.right_sidebar.currentWidget() is self.backup_panel:
-                        self.right_sidebar.setMinimumWidth(280)
-                        self.backup_panel.refresh_status()
-                    else:
-                        self.right_sidebar.setMinimumWidth(240)
-                        self._refresh_outline_panel()
+                    editor_w = max(200, total_w - folders_w - notes_w - target_w)
+                    self.splitter.setSizes([folders_w, notes_w, editor_w, target_w])
+                    min_w = 280 if self.right_sidebar.currentWidget() is self.backup_panel else 240
+                    self.right_sidebar.setMinimumWidth(min_w)
                 self._update_panel_buttons()
 
-            anim.valueChanged.connect(_on_backup_step)
             anim.finished.connect(_on_backup_finish)
             self._active_pane_anim = anim
             anim.start()

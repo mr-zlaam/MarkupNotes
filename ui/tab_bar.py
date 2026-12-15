@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (
 
 from ui.context_menu import ModernContextMenu
 from ui.theme import get_active_palette
-from utils.icons import create_close_icon, create_plus_icon
+from utils.icons import create_close_icon, create_plus_icon, create_right_sidebar_icon
 from utils.path_display import compute_tab_disambiguations
 
 
@@ -195,6 +195,7 @@ class EditorTabBar(QWidget):
     tab_close_requested = pyqtSignal(Path)
     close_all_requested = pyqtSignal()
     new_tab_requested = pyqtSignal()
+    outline_requested = pyqtSignal()
     tabs_changed = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -226,6 +227,15 @@ class EditorTabBar(QWidget):
         self.new_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_tab_btn.clicked.connect(self.new_tab_requested.emit)
         layout.addWidget(self.new_tab_btn)
+
+        self.outline_btn = QPushButton(parent=self)
+        self.outline_btn.setObjectName("IconButton")
+        self.outline_btn.setIcon(create_right_sidebar_icon("#8e8e93", size=14))
+        self.outline_btn.setToolTip("Document Outline (Ctrl+Shift+O)")
+        self.outline_btn.setFixedSize(26, 26)
+        self.outline_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.outline_btn.clicked.connect(self.outline_requested.emit)
+        layout.addWidget(self.outline_btn)
 
         self._apply_styles()
 

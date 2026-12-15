@@ -5777,16 +5777,6 @@ class EditorPanel(QWidget):
         self.global_search_btn.clicked.connect(self.global_search_requested.emit)
         header.addWidget(self.global_search_btn)
 
-        # Document Outline (Table of Contents) Right Sidebar Button
-        self.outline_btn = QPushButton(parent=self)
-        self.outline_btn.setObjectName("IconButton")
-        self.outline_btn.setIcon(create_right_sidebar_icon("#8e8e93", size=15))
-        self.outline_btn.setToolTip("Document Outline (Ctrl+Shift+O)")
-        self.outline_btn.setFixedSize(26, 26)
-        self.outline_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.outline_btn.clicked.connect(self.outline_requested.emit)
-        header.addWidget(self.outline_btn)
-
         # Cloud Backup & Sync Button
         self.backup_btn = QPushButton(parent=self)
         self.backup_btn.setObjectName("IconButton")
@@ -5842,6 +5832,8 @@ class EditorPanel(QWidget):
 
         # Horizontally scrollable Obsidian / VS Code-style tab strip
         self.tab_bar = EditorTabBar(parent=self)
+        self.tab_bar.outline_requested.connect(self.outline_requested.emit)
+        self.outline_btn = self.tab_bar.outline_btn
         outer_layout.addWidget(self.tab_bar)
 
         # VS Code-style breadcrumb path bar at the top of the active file
