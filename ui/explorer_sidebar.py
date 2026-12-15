@@ -338,6 +338,7 @@ class ExplorerSidebar(QWidget):
         self._active_note_path: Optional[str] = None
         self._active_folder_target: Optional[Path] = None
         self._suppress_expansion_signal: bool = False
+        self._last_tree_signature: Optional[tuple] = None
         self._init_ui()
 
     def minimumSizeHint(self) -> QSize:
@@ -508,6 +509,57 @@ class ExplorerSidebar(QWidget):
             self._sort_order = normalized
             self._rebuild_tree()
 
+    def _compute_tree_signature(
+        self,
+        *,
+        root_dir: Optional[Path],
+        pinned_folders: List[str],
+        pinned_notes: List[str],
+        folder_colors: Dict[str, str],
+        note_colors: Dict[str, str],
+        folders: List[Path],
+        notes: List[Note],
+        sort_order: str,
+    ) -> tuple:
+        return (
+            str(root_dir) if root_dir is not None else "",
+            normalize_sort_order(sort_order),
+            tuple(pinned_folders),
+            tuple(pinned_notes),
+            tuple(sorted(folder_colors.items())),
+            tuple(sorted(note_colors.items())),
+            tuple(str(f) for f in folders),
+            tuple((str(n.path), n.title or n.path.stem) for n in notes),
+        )
+
+    def refresh_theme_icons(self) -> None:
+        """Update folder and note icons in-place for the active theme without rebuilding the tree."""
+        pal = get_active_palette()
+        folder_default_color = "#7c828d" if pal.name == "light" else "#8e8e93"
+        note_default_color = "#5b6270" if pal.name == "light" else "#9a9aa6"
+        stack: List[QTreeWidgetItem] = [
+            self.tree_widget.topLevelItem(i)
+            for i in range(self.tree_widget.topLevelItemCount())
+        ]
+        while stack:
+            item = stack.pop()
+            kind = item.data(0, ROLE_KIND)
+            path: Optional[Path] = item.data(0, ROLE_PATH)
+            if kind == "folder" and path is not None:
+                color = self._folder_colors.get(path.name, folder_default_color)
+                item.setIcon(
+                    0,
+                    create_open_folder_icon(color=color, size=16)
+                    if item.isExpanded()
+                    else create_folder_icon(color=color, size=16),
+                )
+            elif kind == "note" and path is not None:
+                ncolor = self._note_colors.get(str(path), note_default_color)
+                item.setIcon(0, create_markdown_icon(color=ncolor, size=15))
+            for i in range(item.childCount()):
+                stack.append(item.child(i))
+        self.tree_widget.viewport().update()
+
     def set_data(
         self,
         folders: List[Path],
@@ -515,10 +567,23 @@ class ExplorerSidebar(QWidget):
         sort_order: Optional[str] = None,
     ) -> None:
         """Populate the explorer tree with all folders and notes."""
+        eff_sort = normalize_sort_order(sort_order) if sort_order is not None else self._sort_order
+        sig = self._compute_tree_signature(
+            root_dir=self._root_dir,
+            pinned_folders=self._pinned_folder_keys,
+            pinned_notes=self._pinned_note_keys,
+            folder_colors=self._folder_colors,
+            note_colors=self._note_colors,
+            folders=folders,
+            notes=notes,
+            sort_order=eff_sort,
+        )
         self._folders = list(folders)
         self._notes = list(notes)
-        if sort_order is not None:
-            self._sort_order = normalize_sort_order(sort_order)
+        self._sort_order = eff_sort
+        if sig == self._last_tree_signature:
+            return
+        self._last_tree_signature = sig
         self._rebuild_tree()
 
     def set_workspace_state(
@@ -534,7 +599,22 @@ class ExplorerSidebar(QWidget):
         notes: List[Note],
         sort_order: str,
     ) -> None:
-        """Apply all workspace metadata and tree items in a single rebuild pass."""
+        """Apply all workspace metadata and tree items, skipping rebuild when structure is unchanged."""
+        norm_sort = normalize_sort_order(sort_order)
+        sig = self._compute_tree_signature(
+            root_dir=root_dir,
+            pinned_folders=pinned_folders,
+            pinned_notes=pinned_notes,
+            folder_colors=folder_colors,
+            note_colors=note_colors,
+            folders=folders,
+            notes=notes,
+            sort_order=norm_sort,
+        )
+        if sig == self._last_tree_signature:
+            self._notes = list(notes)
+            return
+        self._last_tree_signature = sig
         self._root_dir = root_dir
         self._collapsed_keys = set(collapsed_folders)
         self._pinned_folder_keys = list(pinned_folders)
@@ -543,7 +623,7 @@ class ExplorerSidebar(QWidget):
         self._note_colors = dict(note_colors)
         self._folders = list(folders)
         self._notes = list(notes)
-        self._sort_order = normalize_sort_order(sort_order)
+        self._sort_order = norm_sort
         self._rebuild_tree()
 
     def select_note_by_path(self, path_str: Optional[str], emit_signal: bool = False) -> None:
@@ -680,6 +760,7 @@ class ExplorerSidebar(QWidget):
         pal = get_active_palette()
         folder_default_color = "#7c828d" if pal.name == "light" else "#8e8e93"
         note_default_color = "#5b6270" if pal.name == "light" else "#9a9aa6"
+        saved_scroll = self.tree_widget.verticalScrollBar().value()
 
         self._suppress_expansion_signal = True
         self.tree_widget.blockSignals(True)
@@ -768,6 +849,7 @@ class ExplorerSidebar(QWidget):
         finally:
             self.tree_widget.blockSignals(False)
             self._suppress_expansion_signal = False
+            self.tree_widget.verticalScrollBar().setValue(saved_scroll)
             self._update_collapse_all_button_icon()
 
     def _find_item(self, kind: str, target_path: Path) -> Optional[QTreeWidgetItem]:

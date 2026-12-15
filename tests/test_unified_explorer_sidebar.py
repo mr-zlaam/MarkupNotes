@@ -158,6 +158,35 @@ class TestUnifiedExplorerSidebar(unittest.TestCase):
             finally:
                 win.close()
 
+    def test_tree_not_rebuilt_on_theme_change_typing_or_git_sync(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "notes"
+            folder = root / "Work"
+            folder.mkdir(parents=True)
+            note_p = folder / "Doc.md"
+            note_p.write_text("# Doc\n\nBody", encoding="utf-8")
+
+            cfg = ConfigManager(config_file=Path(tmp) / "settings.json")
+            win = MainWindow(storage_manager=StorageManager(root_dir=root), config_manager=cfg)
+            try:
+                exp = win.explorer_sidebar
+                top_before = exp.tree_widget.topLevelItem(0)
+                self.assertIsNotNone(top_before)
+
+                # 1. Live theme toggle preserves exact QTreeWidgetItem instances
+                win._on_toggle_theme_mode()
+                self.assertIs(exp.tree_widget.topLevelItem(0), top_before)
+
+                # 2. Saving / external directory change without structural change preserves tree
+                win._on_external_change(str(folder))
+                self.assertIs(exp.tree_widget.topLevelItem(0), top_before)
+
+                # 3. Git sync completion without structural change preserves tree
+                win._on_sync_completed(True, "Synced")
+                self.assertIs(exp.tree_widget.topLevelItem(0), top_before)
+            finally:
+                win.close()
+
 
 if __name__ == "__main__":
     unittest.main()

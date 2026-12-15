@@ -795,8 +795,7 @@ class MainWindow(QMainWindow):
         if force_refresh and changed:
             self.editor.refresh_theme(self.config, ui_scale=self.config.general.ui_scale)
             if hasattr(self, "explorer_sidebar"):
-                self._sync_explorer_sidebar()
-                self.explorer_sidebar.tree_widget.viewport().update()
+                self.explorer_sidebar.refresh_theme_icons()
             if hasattr(self, "backup_panel") and hasattr(self.backup_panel, "_apply_styles"):
                 self.backup_panel._apply_styles()
             if hasattr(self, "outline_panel") and hasattr(self.outline_panel, "refresh_theme"):
@@ -837,8 +836,6 @@ class MainWindow(QMainWindow):
         ):
             self._apply_active_theme(force_refresh=True)
         self._apply_ui_scale(ui_scale)
-        if hasattr(self, "explorer_sidebar"):
-            self._sync_explorer_sidebar()
         if hasattr(self, "backup_panel"):
             self.backup_panel.sync_auto_backup_settings()
         new_sort_order = self._get_sort_order()
@@ -2110,7 +2107,6 @@ class MainWindow(QMainWindow):
                 self._on_settings_updated()
 
             self.editor.clear_inactive_note_cache()
-            self._sync_explorer_sidebar()
             self._update_watcher_paths()
             current_path = str(self._current_note.path) if self._current_note else None
             self._refresh_notes(preserve_path=current_path, emit_selection=False)
