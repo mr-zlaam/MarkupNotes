@@ -20,10 +20,12 @@ from PyQt6.QtGui import (
     QTextDocument,
 )
 
+from ui.theme import get_active_palette
+
 MERMAID_OPEN_RE = re.compile(r"^\s*```mermaid\s*$", re.IGNORECASE)
 MERMAID_CLOSE_RE = re.compile(r"^\s*```\s*$")
 
-_MERMAID_CACHE: Dict[Tuple[str, int], QPixmap] = {}
+_MERMAID_CACHE: Dict[Tuple[str, int, bool], QPixmap] = {}
 
 NODE_PALETTE = [
     ("#1e2a3a", "#0a84ff"),  # Blue
@@ -33,6 +35,61 @@ NODE_PALETTE = [
     ("#35202b", "#ff375f"),  # Rose
     ("#1e3136", "#64d2ff"),  # Cyan
 ]
+
+LIGHT_NODE_PALETTE = [
+    ("#e8f2ff", "#0071e3"),  # Blue
+    ("#eeeeff", "#5856d6"),  # Indigo
+    ("#e6f7ed", "#248a3d"),  # Green
+    ("#fff4e0", "#c97a00"),  # Amber
+    ("#ffeaf0", "#d7003a"),  # Rose
+    ("#e6f6fb", "#008299"),  # Cyan
+]
+
+
+def _mermaid_theme() -> Dict[str, object]:
+    """Return theme-aware colors and node palette for Mermaid diagrams."""
+    pal = get_active_palette()
+    if pal.is_dark:
+        return {
+            "card_bg": "#1c1c20",
+            "card_border": "#34343a",
+            "edge": "#8e8e98",
+            "edge_label_bg": "#28282e",
+            "edge_label_border": "#44444e",
+            "edge_label_text": "#d1d1d6",
+            "node_text": "#f2f2f7",
+            "start_end_pen": "#0a84ff",
+            "start_end_fill": "#f2f2f7",
+            "lifeline": "#484852",
+            "note_border": "#ff9f0a",
+            "note_bg": "#33291a",
+            "note_text": "#ffd60a",
+            "seq_arrow": "#64d2ff",
+            "seq_muted": "#98989d",
+            "seq_text": "#e5e5ea",
+            "participant_text": "#ffffff",
+            "palette": NODE_PALETTE,
+        }
+    return {
+        "card_bg": pal.code_card_bg,
+        "card_border": pal.border_default,
+        "edge": pal.mermaid_edge,
+        "edge_label_bg": "#ffffff",
+        "edge_label_border": pal.border_strong,
+        "edge_label_text": pal.text_secondary,
+        "node_text": pal.mermaid_text,
+        "start_end_pen": pal.accent,
+        "start_end_fill": pal.mermaid_text,
+        "lifeline": pal.border_strong,
+        "note_border": "#d97706",
+        "note_bg": "#fef3c7",
+        "note_text": "#92400e",
+        "seq_arrow": "#0284c7",
+        "seq_muted": pal.mermaid_edge,
+        "seq_text": pal.mermaid_text,
+        "participant_text": "#0f172a",
+        "palette": LIGHT_NODE_PALETTE,
+    }
 
 
 @dataclass
@@ -356,9 +413,12 @@ def _render_flowchart(source: str, is_state: bool = False) -> QPixmap:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
+    theme = _mermaid_theme()
+    node_palette = theme["palette"]
+
     # Background card
-    painter.setPen(QPen(QColor("#34343a"), 1.0))
-    painter.setBrush(QBrush(QColor("#1c1c20")))
+    painter.setPen(QPen(QColor(str(theme["card_border"])), 1.0))
+    painter.setBrush(QBrush(QColor(str(theme["card_bg"]))))
     painter.drawRoundedRect(QRectF(1.0, 1.0, total_w - 2.0, total_h - 2.0), 8.0, 8.0)
 
     # 1. Draw Edges
@@ -383,7 +443,7 @@ def _render_flowchart(source: str, is_state: bool = False) -> QPixmap:
                 p1 = QPointF(u.x + u.width / 2.0, u.y)
                 p2 = QPointF(v.x + v.width / 2.0, v.y + v.height)
 
-        pen = QPen(QColor("#8e8e98"), 2.2 if edge.style == "thick" else 1.5)
+        pen = QPen(QColor(str(theme["edge"])), 2.2 if edge.style == "thick" else 1.5)
         if edge.style == "dashed":
             pen.setStyle(Qt.PenStyle.DashLine)
         painter.setPen(pen)
@@ -400,29 +460,29 @@ def _render_flowchart(source: str, is_state: bool = False) -> QPixmap:
         painter.drawPath(path)
 
         if edge.has_arrow:
-            _draw_arrowhead(painter, path.pointAtPercent(0.92), p2, QColor("#8e8e98"))
+            _draw_arrowhead(painter, path.pointAtPercent(0.92), p2, QColor(str(theme["edge"])))
 
         if edge.label:
             mid_pt = path.pointAtPercent(0.5)
             lw = fm_lbl.horizontalAdvance(edge.label) + 12.0
             lh = 18.0
             lrect = QRectF(mid_pt.x() - lw / 2.0, mid_pt.y() - lh / 2.0, lw, lh)
-            painter.setPen(QPen(QColor("#44444e"), 1.0))
-            painter.setBrush(QBrush(QColor("#28282e")))
+            painter.setPen(QPen(QColor(str(theme["edge_label_border"])), 1.0))
+            painter.setBrush(QBrush(QColor(str(theme["edge_label_bg"]))))
             painter.drawRoundedRect(lrect, 4.0, 4.0)
             painter.setFont(label_font)
-            painter.setPen(QColor("#d1d1d6"))
+            painter.setPen(QColor(str(theme["edge_label_text"])))
             painter.drawText(lrect, int(Qt.AlignmentFlag.AlignCenter), edge.label)
 
     # 2. Draw Nodes
     painter.setFont(font)
     for node in nodes.values():
         nrect = QRectF(node.x, node.y, node.width, node.height)
-        fill_hex, border_hex = NODE_PALETTE[node.color_idx]
+        fill_hex, border_hex = node_palette[node.color_idx % len(node_palette)]  # type: ignore[index]
 
         if node.shape == "start_end":
-            painter.setPen(QPen(QColor("#0a84ff"), 2.0))
-            painter.setBrush(QBrush(QColor("#f2f2f7")))
+            painter.setPen(QPen(QColor(str(theme["start_end_pen"])), 2.0))
+            painter.setBrush(QBrush(QColor(str(theme["start_end_fill"]))))
             painter.drawEllipse(nrect.adjusted(3.0, 3.0, -3.0, -3.0))
             continue
 
@@ -457,7 +517,7 @@ def _render_flowchart(source: str, is_state: bool = False) -> QPixmap:
         else:
             painter.drawRoundedRect(nrect, 4.0, 4.0)
 
-        painter.setPen(QColor("#f2f2f7"))
+        painter.setPen(QColor(str(theme["node_text"])))
         painter.drawText(nrect, int(Qt.AlignmentFlag.AlignCenter), node.label)
 
     painter.end()
@@ -525,8 +585,11 @@ def _render_sequence_diagram(source: str) -> QPixmap:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
-    painter.setPen(QPen(QColor("#34343a"), 1.0))
-    painter.setBrush(QBrush(QColor("#1c1c20")))
+    theme = _mermaid_theme()
+    node_palette = theme["palette"]
+
+    painter.setPen(QPen(QColor(str(theme["card_border"])), 1.0))
+    painter.setBrush(QBrush(QColor(str(theme["card_bg"]))))
     painter.drawRoundedRect(QRectF(1.0, 1.0, total_w - 2.0, total_h - 2.0), 8.0, 8.0)
 
     p_centers: Dict[str, float] = {}
@@ -534,7 +597,7 @@ def _render_sequence_diagram(source: str) -> QPixmap:
         cx = pad_x + col_w * idx + col_w / 2.0
         p_centers[pid] = cx
         # Lifeline
-        lifeline_pen = QPen(QColor("#484852"), 1.3)
+        lifeline_pen = QPen(QColor(str(theme["lifeline"])), 1.3)
         lifeline_pen.setStyle(Qt.PenStyle.DashLine)
         painter.setPen(lifeline_pen)
         painter.drawLine(QPointF(cx, pad_y + box_h), QPointF(cx, total_h - pad_y - box_h))
@@ -551,13 +614,14 @@ def _render_sequence_diagram(source: str) -> QPixmap:
             left_x = min(x1, x2) - 45.0
             right_x = max(x1, x2) + 45.0
             nrect = QRectF(left_x, curr_y - 14.0, right_x - left_x, 26.0)
-            painter.setPen(QPen(QColor("#ff9f0a"), 1.2))
-            painter.setBrush(QBrush(QColor("#33291a")))
+            painter.setPen(QPen(QColor(str(theme["note_border"])), 1.2))
+            painter.setBrush(QBrush(QColor(str(theme["note_bg"]))))
             painter.drawRoundedRect(nrect, 4.0, 4.0)
-            painter.setPen(QColor("#ffd60a"))
+            painter.setPen(QColor(str(theme["note_text"])))
             painter.drawText(nrect, int(Qt.AlignmentFlag.AlignCenter), text)
         else:
-            pen = QPen(QColor("#64d2ff" if ">>" in kind else "#98989d"), 1.5)
+            arrow_color = QColor(str(theme["seq_arrow"]))
+            pen = QPen(arrow_color if ">>" in kind else QColor(str(theme["seq_muted"])), 1.5)
             if kind.startswith("--"):
                 pen.setStyle(Qt.PenStyle.DashLine)
             painter.setPen(pen)
@@ -568,13 +632,13 @@ def _render_sequence_diagram(source: str) -> QPixmap:
                 path.lineTo(x1 + 28.0, curr_y + 8.0)
                 path.lineTo(x1, curr_y + 8.0)
                 painter.drawPath(path)
-                _draw_arrowhead(painter, QPointF(x1 + 10.0, curr_y + 8.0), QPointF(x1, curr_y + 8.0), QColor("#64d2ff"))
-                painter.setPen(QColor("#e5e5ea"))
+                _draw_arrowhead(painter, QPointF(x1 + 10.0, curr_y + 8.0), QPointF(x1, curr_y + 8.0), arrow_color)
+                painter.setPen(QColor(str(theme["seq_text"])))
                 painter.drawText(QPointF(x1 + 34.0, curr_y + 4.0), text)
             else:
                 painter.drawLine(QPointF(x1, curr_y), QPointF(x2, curr_y))
-                _draw_arrowhead(painter, QPointF(x1, curr_y), QPointF(x2, curr_y), QColor("#64d2ff"))
-                painter.setPen(QColor("#e5e5ea"))
+                _draw_arrowhead(painter, QPointF(x1, curr_y), QPointF(x2, curr_y), arrow_color)
+                painter.setPen(QColor(str(theme["seq_text"])))
                 trect = QRectF(min(x1, x2), curr_y - 20.0, abs(x2 - x1), 18.0)
                 painter.drawText(trect, int(Qt.AlignmentFlag.AlignCenter), text)
         curr_y += row_h
@@ -585,13 +649,13 @@ def _render_sequence_diagram(source: str) -> QPixmap:
     painter.setFont(p_font)
     for idx, pid in enumerate(participants):
         cx = p_centers[pid]
-        fill_hex, border_hex = NODE_PALETTE[idx % len(NODE_PALETTE)]
+        fill_hex, border_hex = node_palette[idx % len(node_palette)]  # type: ignore[index]
         for top_y in (pad_y, total_h - pad_y - box_h):
             brect = QRectF(cx - 52.0, top_y, 104.0, box_h)
             painter.setPen(QPen(QColor(border_hex), 1.5))
             painter.setBrush(QBrush(QColor(fill_hex)))
             painter.drawRoundedRect(brect, 6.0, 6.0)
-            painter.setPen(QColor("#ffffff"))
+            painter.setPen(QColor(str(theme["participant_text"])))
             painter.drawText(brect, int(Qt.AlignmentFlag.AlignCenter), labels[pid])
 
     painter.end()
@@ -629,15 +693,18 @@ def _render_pie_chart(source: str) -> QPixmap:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
-    painter.setPen(QPen(QColor("#34343a"), 1.0))
-    painter.setBrush(QBrush(QColor("#1c1c20")))
+    theme = _mermaid_theme()
+    node_palette = theme["palette"]
+
+    painter.setPen(QPen(QColor(str(theme["card_border"])), 1.0))
+    painter.setBrush(QBrush(QColor(str(theme["card_bg"]))))
     painter.drawRoundedRect(QRectF(1.0, 1.0, total_w - 2.0, total_h - 2.0), 8.0, 8.0)
 
     if title:
         tfont = QFont("Cantarell", 11)
         tfont.setWeight(QFont.Weight.Bold)
         painter.setFont(tfont)
-        painter.setPen(QColor("#f2f2f7"))
+        painter.setPen(QColor(str(theme["node_text"])))
         painter.drawText(QRectF(0, 8, total_w, 22), int(Qt.AlignmentFlag.AlignCenter), title)
 
     pie_rect = QRectF(28.0, 38.0, 146.0, 146.0)
@@ -649,8 +716,8 @@ def _render_pie_chart(source: str) -> QPixmap:
 
     for idx, (lbl, val) in enumerate(slices):
         span_angle = -int(round((val / total_val) * 360 * 16))
-        _, color_hex = NODE_PALETTE[idx % len(NODE_PALETTE)]
-        painter.setPen(QPen(QColor("#1c1c20"), 1.5))
+        _, color_hex = node_palette[idx % len(node_palette)]  # type: ignore[index]
+        painter.setPen(QPen(QColor(str(theme["card_bg"])), 1.5))
         painter.setBrush(QBrush(QColor(color_hex)))
         painter.drawPie(pie_rect, start_angle, span_angle)
         start_angle += span_angle
@@ -662,7 +729,7 @@ def _render_pie_chart(source: str) -> QPixmap:
             painter.setBrush(QBrush(QColor(color_hex)))
             painter.drawRoundedRect(QRectF(198.0, ly, 12.0, 12.0), 3.0, 3.0)
             pct = (val / total_val) * 100.0
-            painter.setPen(QColor("#e5e5ea"))
+            painter.setPen(QColor(str(theme["seq_text"])))
             painter.drawText(QPointF(218.0, ly + 10.5), f"{lbl} ({pct:.0f}%)")
 
     painter.end()
@@ -695,7 +762,8 @@ def _draw_arrowhead(painter: QPainter, from_pt: QPointF, to_pt: QPointF, color: 
 def render_mermaid_to_pixmap(source: str) -> QPixmap:
     """Render a Mermaid diagram string into a cached high-DPI QPixmap."""
     clean = source.strip()
-    key = (clean, 1)
+    is_dark = get_active_palette().is_dark
+    key = (clean, 1, is_dark)
     cached = _MERMAID_CACHE.get(key)
     if cached is not None:
         return cached

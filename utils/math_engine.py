@@ -83,7 +83,7 @@ FENCE_CLOSE_MATH_RE = re.compile(r"^\s*(?:>+\s*)*(?:\$\$|\\+\])\s*$")
 FENCE_DISPLAY_MATH_RE = re.compile(r"^\s*(?:>+\s*)*(?:\$\$|\\+\[|\\+\])\s*$")
 _MATH_QUOTE_PREFIX_RE = re.compile(r"^\s*(?:>+\s*)+")
 
-_PIXMAP_CACHE: Dict[Tuple[str, int, bool], QPixmap] = {}
+_PIXMAP_CACHE: Dict[Tuple[str, int, bool, bool], QPixmap] = {}
 
 
 def sanitize_latex(latex: str) -> str:
@@ -726,7 +726,8 @@ class LatexParser:
 
 def render_math_to_pixmap(latex: str, font_size: float = 17.0, display_mode: bool = False) -> QPixmap:
     """Render a LaTeX math string to a high-DPI cached QPixmap."""
-    key = (latex.strip(), int(round(font_size * 10)), display_mode)
+    is_dark = get_active_palette().is_dark
+    key = (latex.strip(), int(round(font_size * 10)), display_mode, is_dark)
     cached = _PIXMAP_CACHE.get(key)
     if cached is not None:
         return cached

@@ -87,6 +87,7 @@ from utils.exporter import export_note_to_html, export_note_to_pdf
 from utils.image_engine import (
     SUPPORTED_IMAGE_EXTENSIONS,
     ImageRegion,
+    RemoteImageCacheManager,
     cleanup_orphaned_images,
     copy_pasted_image_file,
     extract_local_image_refs,
@@ -380,6 +381,7 @@ class MarkdownEditor(QTextEdit):
         self._hovered_image_block: Optional[int] = None
         self._image_resize_drag: Optional[tuple[int, float, float, float]] = None  # (block, start_x, start_w, live_w)
         self._image_lightbox: Optional[ImageLightboxOverlay] = None
+        RemoteImageCacheManager.instance().image_ready.connect(self._on_remote_image_ready)
 
         # Floating text format bubble toolbar (Notion-style inline formatting)
         self.format_toolbar = SelectionFormatToolbar(self)
@@ -415,6 +417,10 @@ class MarkdownEditor(QTextEdit):
 
     def _on_youtube_thumbnail_ready(self, video_id: str) -> None:
         """Trigger viewport repaint when background YouTube thumbnail/metadata finishes loading."""
+        self.viewport().update()
+
+    def _on_remote_image_ready(self, url: str) -> None:
+        """Trigger viewport repaint when an online image finishes downloading."""
         self.viewport().update()
 
     def set_ui_scale(self, scale: float) -> None:

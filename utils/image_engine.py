@@ -5,15 +5,21 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
-from typing import List, Optional, Set, Tuple
-from urllib.parse import unquote
+from typing import Dict, List, Optional, Set, Tuple
+from urllib.parse import unquote, urlparse
+import urllib.error
+import urllib.request
 
-from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtCore import QObject, QRectF, QRunnable, Qt, QThreadPool, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QTextDocument
 from PyQt6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
+
+from ui.theme import get_active_palette
 
 SUPPORTED_IMAGE_EXTENSIONS = frozenset({
     ".png",
@@ -117,6 +123,24 @@ def find_image_regions(
     return regions
 
 
+def is_remote_image_url(raw_src: str) -> bool:
+    """Return True if raw_src is an http:// or https:// image URL."""
+    lower = raw_src.strip().lower()
+    return lower.startswith(("http://", "https://"))
+
+
+def _scale_pixmap_for_cache(pm: QPixmap, max_dim: int = 1600) -> QPixmap:
+    """Downscale oversized pixmaps so cached backing stores stay memory-bounded."""
+    if pm.width() > max_dim or pm.height() > max_dim:
+        return pm.scaled(
+            max_dim,
+            max_dim,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    return pm
+
+
 def resolve_image_path(
     raw_src: str,
     note_dir: Optional[Path] = None,
@@ -173,15 +197,7 @@ class _ImagePixmapCache:
         if pm.isNull():
             return None
 
-        # Cap decoded backing pixmap to 1600px on longest edge to keep RAM low
-        max_dim = 1600
-        if pm.width() > max_dim or pm.height() > max_dim:
-            pm = pm.scaled(
-                max_dim,
-                max_dim,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
+        pm = _scale_pixmap_for_cache(pm)
 
         self._entries[key] = pm
         self._entries.move_to_end(key)
@@ -195,14 +211,175 @@ class _ImagePixmapCache:
 
 _IMAGE_CACHE = _ImagePixmapCache()
 
+_MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024
+
+
+class RemoteImageLoadSignals(QObject):
+    """Signals emitted when an asynchronous remote image fetch completes."""
+
+    loaded = pyqtSignal(str, str, bool)  # url, cache_file_path, ok
+
+
+class RemoteImageWorker(QRunnable):
+    """Background QRunnable that downloads a remote image URL into the disk cache."""
+
+    def __init__(self, url: str, cache_path: Path, signals: RemoteImageLoadSignals) -> None:
+        super().__init__()
+        self.url = url
+        self.cache_path = cache_path
+        self.signals = signals
+
+    def run(self) -> None:
+        ok = False
+        tmp_path = self.cache_path.with_suffix(".tmp")
+        try:
+            req = urllib.request.Request(
+                self.url,
+                headers={"User-Agent": "Mozilla/5.0 (MarkupNotes/1.0)"},
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                data = resp.read(_MAX_REMOTE_IMAGE_BYTES + 1)
+                if data and len(data) <= _MAX_REMOTE_IMAGE_BYTES:
+                    self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    with open(tmp_path, "wb") as f:
+                        f.write(data)
+                    os.replace(tmp_path, self.cache_path)
+                    ok = True
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, ValueError):
+            ok = False
+        finally:
+            if not ok and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+
+        try:
+            self.signals.loaded.emit(self.url, str(self.cache_path) if ok else "", ok)
+        except RuntimeError:
+            pass
+
+
+class RemoteImageCacheManager(QObject):
+    """Manages disk + LRU memory caching and async fetching for http(s) images."""
+
+    image_ready = pyqtSignal(str)
+    _instance: Optional["RemoteImageCacheManager"] = None
+
+    @classmethod
+    def instance(cls) -> "RemoteImageCacheManager":
+        if cls._instance is None:
+            cls._instance = RemoteImageCacheManager()
+        return cls._instance
+
+    def __init__(self, cache_dir: Optional[Path] = None) -> None:
+        super().__init__()
+        self.cache_dir = cache_dir or (Path.home() / ".cache" / "markup-notes" / "images")
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._max_entries = 48
+        self._entries: OrderedDict[str, QPixmap] = OrderedDict()
+        self._pending: Set[str] = set()
+        self._failed: Set[str] = set()
+        self.signals = RemoteImageLoadSignals()
+        self.signals.loaded.connect(self._on_loaded)
+
+    def _cache_path_for_url(self, url: str) -> Path:
+        digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
+        ext = Path(urlparse(url).path).suffix.lower()
+        if ext not in SUPPORTED_IMAGE_EXTENSIONS:
+            ext = ".img"
+        return self.cache_dir / f"{digest}{ext}"
+
+    def _store_pixmap(self, url: str, pm: QPixmap) -> QPixmap:
+        pm = _scale_pixmap_for_cache(pm)
+        self._entries[url] = pm
+        self._entries.move_to_end(url)
+        while len(self._entries) > self._max_entries:
+            self._entries.popitem(last=False)
+        return pm
+
+    def _on_loaded(self, url: str, cache_path_str: str, ok: bool) -> None:
+        self._pending.discard(url)
+        if ok and cache_path_str:
+            pm = QPixmap(cache_path_str)
+            if not pm.isNull():
+                self._failed.discard(url)
+                self._store_pixmap(url, pm)
+                self.image_ready.emit(url)
+                return
+            try:
+                Path(cache_path_str).unlink(missing_ok=True)
+            except OSError:
+                pass
+        self._failed.add(url)
+        self.image_ready.emit(url)
+
+    def get_status(self, url: str) -> str:
+        """Return 'ready', 'loading', or 'failed' for a remote image URL."""
+        cleaned = url.strip()
+        if cleaned in self._entries:
+            return "ready"
+        if cleaned in self._pending:
+            return "loading"
+        if cleaned in self._failed:
+            return "failed"
+        return "loading"
+
+    def get_image(self, url: str) -> Optional[QPixmap]:
+        """Return cached QPixmap for url if available, or trigger an async fetch."""
+        cleaned = url.strip()
+        if not is_remote_image_url(cleaned):
+            return None
+
+        cached = self._entries.get(cleaned)
+        if cached is not None:
+            self._entries.move_to_end(cleaned)
+            return cached
+
+        cache_path = self._cache_path_for_url(cleaned)
+        if cache_path.is_file():
+            pm = QPixmap(str(cache_path))
+            if not pm.isNull():
+                return self._store_pixmap(cleaned, pm)
+            try:
+                cache_path.unlink()
+            except OSError:
+                pass
+
+        if cleaned not in self._pending and cleaned not in self._failed:
+            self._pending.add(cleaned)
+            worker = RemoteImageWorker(cleaned, cache_path, self.signals)
+            QThreadPool.globalInstance().start(worker)
+        return None
+
+    def get_full_image(self, url: str) -> Optional[QImage]:
+        """Load the full-resolution cached QImage for a remote URL if downloaded."""
+        cleaned = url.strip()
+        if not is_remote_image_url(cleaned):
+            return None
+        cache_path = self._cache_path_for_url(cleaned)
+        if cache_path.is_file():
+            img = QImage(str(cache_path))
+            if not img.isNull():
+                return img
+        return None
+
+    def clear(self) -> None:
+        self._entries.clear()
+        self._pending.clear()
+        self._failed.clear()
+
 
 def get_cached_image_pixmap(
     raw_src: str,
     note_dir: Optional[Path] = None,
     root_dir: Optional[Path] = None,
 ) -> Optional[QPixmap]:
-    """Resolve and return a cached QPixmap for a Markdown image reference, or None."""
-    resolved = resolve_image_path(raw_src, note_dir=note_dir, root_dir=root_dir)
+    """Resolve and return a cached QPixmap for a local or remote Markdown image reference."""
+    cleaned = raw_src.strip()
+    if is_remote_image_url(cleaned):
+        return RemoteImageCacheManager.instance().get_image(cleaned)
+    resolved = resolve_image_path(cleaned, note_dir=note_dir, root_dir=root_dir)
     return _IMAGE_CACHE.get(resolved)
 
 
@@ -299,14 +476,23 @@ def render_image_card(
             painter.setPen(QColor("#f5f5f7"))
             painter.drawText(b_rect, int(Qt.AlignmentFlag.AlignCenter), badge_text)
     else:
-        painter.setPen(QPen(QColor("#3a3a40"), 1.0))
-        painter.setBrush(QColor(36, 36, 40, 220))
+        pal = get_active_palette()
+        painter.setPen(QPen(QColor(pal.border_default), 1.0))
+        painter.setBrush(QColor(pal.code_card_bg))
         painter.drawRoundedRect(rect, radius, radius)
-        painter.setPen(QColor("#8e8e93"))
+        painter.setPen(QColor(pal.text_muted))
         font = QFont(painter.font())
         font.setPointSize(max(9, int(round(10 * ui_scale))))
         painter.setFont(font)
-        label = f"Image not found: {alt_text or raw_src}"
+        target_label = alt_text or raw_src
+        if is_remote_image_url(raw_src):
+            status = RemoteImageCacheManager.instance().get_status(raw_src)
+            if status == "failed":
+                label = f"Failed to load image: {target_label}"
+            else:
+                label = f"Loading image: {target_label}"
+        else:
+            label = f"Image not found: {target_label}"
         painter.drawText(
             rect.adjusted(12.0, 0.0, -12.0, 0.0),
             int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
@@ -361,8 +547,11 @@ def load_full_image(
     note_dir: Optional[Path] = None,
     root_dir: Optional[Path] = None,
 ) -> Optional[QImage]:
-    """Load the full-resolution local QImage for previewing or copying to the clipboard."""
-    resolved = resolve_image_path(raw_src, note_dir=note_dir, root_dir=root_dir)
+    """Load the full-resolution QImage (local or cached remote) for previewing or copying."""
+    cleaned = raw_src.strip()
+    if is_remote_image_url(cleaned):
+        return RemoteImageCacheManager.instance().get_full_image(cleaned)
+    resolved = resolve_image_path(cleaned, note_dir=note_dir, root_dir=root_dir)
     if resolved is None:
         return None
     img = QImage(str(resolved))
