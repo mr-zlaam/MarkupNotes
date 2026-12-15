@@ -122,6 +122,100 @@ class TestEscapedMarkdownAndFootnotes(unittest.TestCase):
         self.assertEqual(regions[0].latex, "a^2 + b^2 = c^2")
         editor.deleteLater()
 
+    def test_escaped_backslashes_hidden_on_inactive_lines_and_preserved_in_code(self) -> None:
+        editor = MarkdownEditor()
+        editor.setPlainText(
+            "\\*literal asterisks\\*\n"
+            "\\# Not a heading\n"
+            "`code \\* literal`"
+        )
+        editor.highlighter.active_block_number = -1
+        editor.highlighter.rehighlight()
+        doc = editor.document()
+
+        # Line 0: leading backslash at index 0 is hidden (alpha == 0), '*' at index 1 stays visible
+        b0 = doc.findBlockByNumber(0)
+        bs0 = [r.format for r in b0.layout().formats() if r.start <= 0 < r.start + r.length]
+        self.assertTrue(bs0)
+        self.assertEqual(bs0[0].foreground().color().alpha(), 0)
+        star1 = [r.format for r in b0.layout().formats() if r.start <= 1 < r.start + r.length]
+        self.assertFalse(any(f.foreground().color().alpha() == 0 for f in star1))
+
+        # Line 1: \# Not a heading -> backslash hidden, not a heading
+        b1 = doc.findBlockByNumber(1)
+        bs1 = [r.format for r in b1.layout().formats() if r.start <= 0 < r.start + r.length]
+        self.assertTrue(bs1)
+        self.assertEqual(bs1[0].foreground().color().alpha(), 0)
+        self.assertFalse(any(r.format.fontWeight() > 500 for r in b1.layout().formats()))
+
+        # Line 2: backslash inside inline code must NOT be hidden
+        b2 = doc.findBlockByNumber(2)
+        bs_idx = b2.text().index("\\")
+        bs2 = [r.format for r in b2.layout().formats() if r.start <= bs_idx < r.start + r.length]
+        self.assertTrue(bs2)
+        self.assertGreater(bs2[0].foreground().color().alpha(), 0)
+        self.assertTrue(bs2[0].fontFixedPitch())
+
+        editor.deleteLater()
+
+    def test_nested_bold_italic_and_links_preserve_all_styles(self) -> None:
+        editor = MarkdownEditor()
+        editor.setPlainText(
+            "**bold with *nested italic***\n"
+            "***both bold and italic***\n"
+            "[*italic link*](https://openai.com) and **[bold link](https://openai.com)**"
+        )
+        editor.highlighter.active_block_number = -1
+        editor.highlighter.rehighlight()
+        doc = editor.document()
+        pal = get_active_palette()
+
+        # Line 0: **bold with *nested italic***
+        b0 = doc.findBlockByNumber(0)
+        bold_idx = b0.text().index("bold with")
+        bold_fmts = [r.format for r in b0.layout().formats() if r.start <= bold_idx < r.start + r.length]
+        self.assertTrue(bold_fmts)
+        self.assertGreater(bold_fmts[0].fontWeight(), 500)
+        self.assertFalse(bold_fmts[0].fontItalic())
+
+        nested_idx = b0.text().index("nested italic")
+        nested_fmts = [r.format for r in b0.layout().formats() if r.start <= nested_idx < r.start + r.length]
+        self.assertTrue(nested_fmts)
+        self.assertGreater(nested_fmts[0].fontWeight(), 500)
+        self.assertTrue(nested_fmts[0].fontItalic())
+
+        # Closing '***' at end of line 0 are all hidden
+        end_pos = len(b0.text()) - 1
+        end_fmts = [r.format for r in b0.layout().formats() if r.start <= end_pos < r.start + r.length]
+        self.assertTrue(end_fmts)
+        self.assertEqual(end_fmts[0].foreground().color().alpha(), 0)
+
+        # Line 1: ***both bold and italic***
+        b1 = doc.findBlockByNumber(1)
+        both_idx = b1.text().index("both bold")
+        both_fmts = [r.format for r in b1.layout().formats() if r.start <= both_idx < r.start + r.length]
+        self.assertTrue(both_fmts)
+        self.assertGreater(both_fmts[0].fontWeight(), 500)
+        self.assertTrue(both_fmts[0].fontItalic())
+
+        # Line 2: [*italic link*] and **[bold link]**
+        b2 = doc.findBlockByNumber(2)
+        il_idx = b2.text().index("italic link")
+        il_fmts = [r.format for r in b2.layout().formats() if r.start <= il_idx < r.start + r.length]
+        self.assertTrue(il_fmts)
+        self.assertTrue(il_fmts[0].fontItalic())
+        self.assertTrue(il_fmts[0].fontUnderline())
+        self.assertEqual(il_fmts[0].foreground().color().name().lower(), pal.md_link.lower())
+
+        bl_idx = b2.text().index("bold link")
+        bl_fmts = [r.format for r in b2.layout().formats() if r.start <= bl_idx < r.start + r.length]
+        self.assertTrue(bl_fmts)
+        self.assertGreater(bl_fmts[0].fontWeight(), 500)
+        self.assertTrue(bl_fmts[0].fontUnderline())
+        self.assertEqual(bl_fmts[0].foreground().color().name().lower(), pal.md_link.lower())
+
+        editor.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

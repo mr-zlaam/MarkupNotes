@@ -57,10 +57,14 @@ LIST_RE = re.compile(r"^(\s*)([-*+]|\d+\.|\d+\))(\s+)(.*)$")
 HR_RE = re.compile(r"^(?:(?:\s*\*){3,}|\s*(?:-\s*){3,}|\s*(?:_\s*){3,})\s*$")
 FENCE_RE = re.compile(r"^\s*(?:>+\s*)*```.*$")
 
-BOLD_RE = re.compile(r"(?<!\\)(\*\*|__)(.+?)(?<!\\)\1")
-ITALIC_RE = re.compile(r"(?<!\\)(?<!\*)\*(?!\*)(.+?)(?<!\\)(?<!\*)\*(?!\*)")
+BOLD_ITALIC_RE = re.compile(r"(?<!\\)(\*\*\*|___)(.+?)(?<!\\)\1")
+BOLD_RE = re.compile(r"(?<!\\)(?:(\*\*)(.+?)(?<!\\)\1(?!\*)|(__)(.+?)(?<!\\)\3(?!_))")
+ITALIC_RE = re.compile(
+    r"(?<!\\)(?:(?<!\*)\*(?!\*)(.+?)(?<!\\)(?<!\*)\*(?!\*(?!\*))|(?<![\w\\])_(?!_)(.+?)(?<!\\)(?<!_)_(?![\w_]))"
+)
 INLINE_CODE_RE = re.compile(r"(?<!\\)(`)([^`\n]+)(?<!\\)\1")
 STRIKE_RE = re.compile(r"(?<!\\)(~{1,2})([^~\n]+?)(?<!\\)\1")
+ESCAPE_RE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!~|<>])")
 FOOTNOTE_DEF_RE = re.compile(r"^(\s{0,3})(\[\^[^\]\s]+\]:)(\s*)(.*)$")
 FOOTNOTE_REF_RE = re.compile(r"(?<!\\)(\[\^([^\]\s]+)\])(?!:)")
 LINK_RE = re.compile(
@@ -465,6 +469,66 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 changed_blocks.add(k)
         return changed_blocks
 
+    def _merge_inline_style(
+        self,
+        text: str,
+        py_start: int,
+        py_len: int,
+        *,
+        weight: Optional[int] = None,
+        italic: Optional[bool] = None,
+        underline: Optional[bool] = None,
+        strikeout: Optional[bool] = None,
+        fg: Optional[QColor] = None,
+        font_size: Optional[int] = None,
+    ) -> None:
+        """Merge inline character attributes onto existing runs without overwriting outer/inner styles."""
+        if py_len <= 0:
+            return
+        if text.isascii():
+            u16_start = py_start
+            u16_count = py_len
+        else:
+            u16_start = len(text[:py_start].encode("utf-16-le")) // 2 if py_start > 0 else 0
+            u16_count = len(text[py_start : py_start + py_len].encode("utf-16-le")) // 2
+        if u16_count <= 0:
+            return
+
+        u16_end = u16_start + u16_count
+        pos = u16_start
+        while pos < u16_end:
+            existing = self.format(pos)
+            run_end = pos + 1
+            while run_end < u16_end and self.format(run_end) == existing:
+                run_end += 1
+
+            is_hidden = (
+                existing.fontPointSize() == 1
+                and existing.foreground().color().alpha() == 0
+            )
+            is_marker = existing == self.marker_format
+            if not is_hidden and not is_marker:
+                fmt = QTextCharFormat(existing)
+                if weight is not None:
+                    fmt.setFontWeight(max(existing.fontWeight(), weight))
+                if italic is not None:
+                    fmt.setFontItalic(italic)
+                if underline is not None:
+                    fmt.setFontUnderline(underline)
+                if strikeout is not None:
+                    fmt.setFontStrikeOut(strikeout)
+                if fg is not None and fg.isValid():
+                    fmt.setForeground(fg)
+                if font_size and existing.fontPointSize() <= 0:
+                    fmt.setFontPointSize(font_size)
+                self.setFormat(pos, run_end - pos, fmt)
+
+            pos = run_end
+
+    @staticmethod
+    def _in_spans(start: int, end: int, spans: List[tuple[int, int]]) -> bool:
+        return any(s <= start and end <= e for s, e in spans)
+
     def _merge_color_range(
         self,
         text: str,
@@ -797,42 +861,15 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     ) -> None:
         """Apply inline markdown styles and hide syntax markers when line is inactive."""
         dim_color = self.checked_task_format.foreground().color()
+        pal = get_active_palette()
+        code_spans: List[tuple[int, int]] = []
+        math_spans: List[tuple[int, int]] = []
 
-        # Bold: **text** or __text__ and Italic: *text*
-        if "*" in text or "_" in text:
-            for m in BOLD_RE.finditer(text):
-                marker_len = len(m.group(1))
-                start, end = m.span()
-                fmt = QTextCharFormat()
-                if base_point_size:
-                    fmt.setFontPointSize(base_point_size)
-                fmt.setFontWeight(QFont.Weight.DemiBold)
-                if is_checked:
-                    fmt.setForeground(dim_color)
-                else:
-                    fmt.setForeground(QColor(get_active_palette().text_primary))
-                self._format(text, start + marker_len, (end - start) - 2 * marker_len, fmt)
-                self._format_markers(text, start, end, marker_len, is_active, base_point_size)
-
-            for m in ITALIC_RE.finditer(text):
-                start, end = m.span()
-                fmt = QTextCharFormat()
-                if base_point_size:
-                    fmt.setFontPointSize(base_point_size)
-                if base_bold:
-                    fmt.setFontWeight(QFont.Weight.Bold)
-                fmt.setFontItalic(True)
-                if is_checked:
-                    fmt.setForeground(dim_color)
-                else:
-                    fmt.setForeground(base_color if base_color else QColor(get_active_palette().text_editor))
-                self._format(text, start + 1, (end - start) - 2, fmt)
-                self._format_markers(text, start, end, 1, is_active, base_point_size)
-
-        # Inline code: `code`
+        # 1. Inline code: `code` (collected first so inner delimiters/escapes are untouched)
         if "`" in text:
             for m in INLINE_CODE_RE.finditer(text):
                 start, end = m.span()
+                code_spans.append((start, end))
                 fmt = QTextCharFormat(self.inline_code_format)
                 if base_point_size:
                     fmt.setFontPointSize(base_point_size)
@@ -841,10 +878,13 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 self._format(text, start + 1, (end - start) - 2, fmt)
                 self._format_markers(text, start, end, 1, is_active, base_point_size)
 
-        # Inline Math: $...$ or \(...\)
+        # 2. Inline Math: $...$ or \(...\)
         if "$" in text or "\\" in text:
             for m in INLINE_MATH_RE.finditer(text):
                 start, end = m.span()
+                if self._in_spans(start, end, code_spans):
+                    continue
+                math_spans.append((start, end))
                 if m.group(1) is not None:
                     expr = m.group(1)
                     open_len = 1
@@ -874,17 +914,93 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     spacer_fmt.setFontLetterSpacing(max(0.0, target_w - 6.0))
                     self._format(text, start, 1, spacer_fmt)
 
-        # Strikethrough: ~~text~~ or ~text~
+        protected_spans = code_spans + math_spans
+
+        # 3. Escaped Markdown punctuation (\*, \#, \`, \~, \_, \\, etc.)
+        if "\\" in text:
+            for m in ESCAPE_RE.finditer(text):
+                bs_start = m.start()
+                if self._in_spans(bs_start, m.end(), protected_spans):
+                    continue
+                if is_active and bs_start <= self.cursor_pos_in_block <= m.end():
+                    bs_fmt = QTextCharFormat(self.marker_format)
+                    if base_point_size:
+                        bs_fmt.setFontPointSize(base_point_size)
+                    self._format(text, bs_start, 1, bs_fmt)
+                else:
+                    self._format(text, bs_start, 1, self.hidden_format)
+
+        # 4. Bold+Italic (***text*** / ___text___), Bold (**text** / __text__), Italic (*text* / _text_)
+        bold_italic_spans: List[tuple[int, int]] = []
+        if "*" in text or "_" in text:
+            bold_weight = QFont.Weight.Bold if base_bold else QFont.Weight.DemiBold
+            bold_fg = dim_color if is_checked else (base_color if base_color else QColor(pal.text_primary))
+
+            for m in BOLD_ITALIC_RE.finditer(text):
+                start, end = m.span()
+                if self._in_spans(start, end, protected_spans):
+                    continue
+                bold_italic_spans.append((start, end))
+                self._merge_inline_style(
+                    text,
+                    start + 3,
+                    (end - start) - 6,
+                    weight=bold_weight,
+                    italic=True,
+                    fg=bold_fg,
+                    font_size=base_point_size,
+                )
+                self._format_markers(text, start, end, 3, is_active, base_point_size)
+
+            for m in BOLD_RE.finditer(text):
+                marker = m.group(1) or m.group(3) or "**"
+                marker_len = len(marker)
+                start, end = m.span()
+                if self._in_spans(start, end, protected_spans):
+                    continue
+                if any(bs <= start and end <= be and (start == bs or end == be) for bs, be in bold_italic_spans):
+                    continue
+                self._merge_inline_style(
+                    text,
+                    start + marker_len,
+                    (end - start) - 2 * marker_len,
+                    weight=bold_weight,
+                    fg=bold_fg,
+                    font_size=base_point_size,
+                )
+                self._format_markers(text, start, end, marker_len, is_active, base_point_size)
+
+            for m in ITALIC_RE.finditer(text):
+                start, end = m.span()
+                if self._in_spans(start, end, protected_spans):
+                    continue
+                if any(bs <= start and end <= be and (start == bs or end == be) for bs, be in bold_italic_spans):
+                    continue
+                self._merge_inline_style(
+                    text,
+                    start + 1,
+                    (end - start) - 2,
+                    italic=True,
+                    fg=dim_color if is_checked else None,
+                    font_size=base_point_size,
+                )
+                self._format_markers(text, start, end, 1, is_active, base_point_size)
+
+        # 5. Strikethrough: ~~text~~ or ~text~
         if "~" in text:
             for m in STRIKE_RE.finditer(text):
                 tildes = len(m.group(1))
                 start, end = m.span()
-                fmt = QTextCharFormat(self.strike_format)
-                if base_point_size:
-                    fmt.setFontPointSize(base_point_size)
-                if is_checked:
-                    fmt.setForeground(dim_color)
-                self._format(text, start + tildes, (end - start) - 2 * tildes, fmt)
+                if self._in_spans(start, end, protected_spans):
+                    continue
+                self._merge_inline_style(
+                    text,
+                    start + tildes,
+                    (end - start) - 2 * tildes,
+                    strikeout=True,
+                    fg=dim_color if is_checked else self.strike_format.foreground().color(),
+                    font_size=base_point_size,
+                )
                 self._format_markers(text, start, end, tildes, is_active, base_point_size)
 
         # HTML tags: <u>, <mark>, <kbd>
@@ -893,12 +1009,14 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 g1_s, g1_e = m.span(1)
                 g2_s, g2_e = m.span(2)
                 g3_s, g3_e = m.span(3)
-                fmt = QTextCharFormat(self.u_format)
-                if base_point_size:
-                    fmt.setFontPointSize(base_point_size)
-                if is_checked:
-                    fmt.setForeground(dim_color)
-                self._format(text, g2_s, g2_e - g2_s, fmt)
+                self._merge_inline_style(
+                    text,
+                    g2_s,
+                    g2_e - g2_s,
+                    underline=True,
+                    fg=dim_color if is_checked else None,
+                    font_size=base_point_size,
+                )
                 self._format(text, g1_s, g1_e - g1_s, self.hidden_format)
                 self._format(text, g3_s, g3_e - g3_s, self.hidden_format)
 
@@ -1010,36 +1128,20 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                         continue
 
                 if m.group(1):
-                    # Markdown link: [text](url)
+                    # Markdown link: [text](url) — merge link color + underline over inner bold/italic/code
                     g1_start, g1_end = m.span(1)
                     g2_start, g2_end = m.span(2)
                     g3_start, g3_end = m.span(3)
-                    fmt = QTextCharFormat(self.link_format)
-                    if base_point_size:
-                        fmt.setFontPointSize(base_point_size)
-                    if is_checked:
-                        fmt.setForeground(dim_color)
-                    if base_bold:
-                        fmt.setFontWeight(QFont.Weight.Bold)
-                    else:
-                        # Check if entire link is wrapped in bold (**[link](url)**)
-                        for bm in BOLD_RE.finditer(text):
-                            if bm.start() <= g1_start and g3_end <= bm.end():
-                                fmt.setFontWeight(QFont.Weight.DemiBold)
-                                break
-                    self._format(text, g2_start, g2_end - g2_start, fmt)
-
-                    # Check if inner text has bold formatting ([**bold**](url))
-                    inner_link_text = m.group(2)
-                    if "**" in inner_link_text or "__" in inner_link_text:
-                        for im in BOLD_RE.finditer(inner_link_text):
-                            im_s = g2_start + im.start() + len(im.group(1))
-                            im_len = (im.end() - im.start()) - 2 * len(im.group(1))
-                            b_fmt = QTextCharFormat(fmt)
-                            b_fmt.setFontWeight(QFont.Weight.DemiBold)
-                            if is_checked:
-                                b_fmt.setForeground(dim_color)
-                            self._format(text, im_s, im_len, b_fmt)
+                    link_fg = dim_color if is_checked else self.link_format.foreground().color()
+                    self._merge_inline_style(
+                        text,
+                        g2_start,
+                        g2_end - g2_start,
+                        underline=True,
+                        fg=link_fg,
+                        weight=(QFont.Weight.Bold if base_bold else None),
+                        font_size=base_point_size,
+                    )
                     syntax_fmt = self.marker_format if is_active else self.hidden_format
                     self._format(text, g1_start, g1_end - g1_start, syntax_fmt)
                     self._format(text, g3_start, g3_end - g3_start, syntax_fmt)
