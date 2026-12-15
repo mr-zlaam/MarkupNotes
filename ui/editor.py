@@ -174,6 +174,7 @@ from utils.table import (
     create_empty_table_row,
     delete_table_column,
     delete_table_row,
+    duplicate_table_column,
     find_next_cell_pos,
     find_prev_cell_pos,
     format_table_lines,
@@ -4241,6 +4242,10 @@ class MarkdownEditor(QTextEdit):
         act_col_right = menu.addAction("Insert Column Right")
         act_col_right.triggered.connect(
             lambda: self._apply_table_lines_edit(tr_start, lambda ls: insert_table_column(ls, col_idx + 1))
+        )
+        act_dup_col = menu.addAction("Duplicate Column")
+        act_dup_col.triggered.connect(
+            lambda: self._apply_table_lines_edit(tr_start, lambda ls: duplicate_table_column(ls, col_idx))
         )
         act_del_col = menu.addAction("Delete Column")
         act_del_col.setEnabled(num_cols > 1)

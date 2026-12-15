@@ -598,3 +598,20 @@ def delete_table_row(lines: List[str], body_row_idx: int) -> List[str]:
     updated.pop(raw_idx)
     return format_table_lines(updated)
 
+
+def duplicate_table_column(lines: List[str], col_idx: int) -> List[str]:
+    """Duplicate column `col_idx` immediately to its right across all table rows."""
+    if not lines:
+        return lines
+    base_cols = max(len(split_table_cells(line)) for line in lines)
+    if not (0 <= col_idx < base_cols):
+        return lines
+    updated: List[str] = []
+    for line in lines:
+        cells = split_table_cells(line)
+        while len(cells) < base_cols:
+            cells.append("---" if is_table_separator(line) else "")
+        cells.insert(col_idx + 1, cells[col_idx])
+        updated.append("| " + " | ".join(cells) + " |")
+    return format_table_lines(updated)
+

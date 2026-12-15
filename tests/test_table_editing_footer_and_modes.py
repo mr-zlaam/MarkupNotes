@@ -385,11 +385,17 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
         )
         self.assertEqual(ed.highlighter.table_regions[0].headers, ["Col2", "Col1"])
 
+        # Context menu Duplicate Column duplicates Col2 right next to it
+        menu = ed._build_table_context_menu(ed.highlighter.table_regions[0], 1, 0)
+        dup_col_act = next(a for a in menu.actions() if a.text() == "Duplicate Column")
+        dup_col_act.trigger()
+        self.assertEqual(ed.highlighter.table_regions[0].headers, ["Col2", "Col2", "Col1"])
+
         # Context menu Delete Column removes Col2
         menu = ed._build_table_context_menu(ed.highlighter.table_regions[0], 1, 0)
         del_col_act = next(a for a in menu.actions() if a.text() == "Delete Column")
         del_col_act.trigger()
-        self.assertEqual(ed.highlighter.table_regions[0].headers, ["Col1"])
+        self.assertEqual(ed.highlighter.table_regions[0].headers, ["Col2", "Col1"])
 
         widget.deleteLater()
 
