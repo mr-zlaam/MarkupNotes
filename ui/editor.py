@@ -5875,8 +5875,8 @@ class EditorPanel(QWidget):
 
         body_container = QWidget(parent=self)
         layout = QVBoxLayout(body_container)
-        layout.setContentsMargins(0, 4, 0, 0)
-        layout.setSpacing(6)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         outer_layout.addWidget(body_container, stretch=1)
 
         # Editor canvas

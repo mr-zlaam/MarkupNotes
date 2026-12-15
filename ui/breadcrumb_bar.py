@@ -20,6 +20,7 @@ class BreadcrumbBar(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
         self.setObjectName("BreadcrumbBar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedHeight(24)
 
         self._note_path: Optional[Path] = None
@@ -53,7 +54,7 @@ class BreadcrumbBar(QWidget):
             f"""
             QWidget#BreadcrumbBar {{
                 background-color: {pal.bg_editor};
-                border-bottom: 1px solid {pal.border_subtle};
+                border-bottom: none;
             }}
             QPushButton#BreadcrumbSegmentBtn {{
                 background: transparent;

@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QPoint, QRect, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPaintEvent, QWheelEvent
+from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen, QWheelEvent
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QPushButton,
@@ -25,7 +25,7 @@ from utils.path_display import compute_tab_disambiguations
 
 
 MAX_TAB_TITLE_CHARS = 255
-TAB_BAR_HEIGHT = 34
+TAB_BAR_HEIGHT = 36
 
 
 def _cap_tab_title(title: str) -> str:
@@ -54,14 +54,28 @@ class _ScrollableTabBar(QTabBar):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
         self._tab_parts: Dict[int, Tuple[str, str]] = {}
+        self._hovered_tab: int = -1
+        self.currentChanged.connect(lambda _idx: self._sync_close_buttons())
 
     def set_tab_parts(self, parts_by_index: Dict[int, Tuple[str, str]]) -> None:
         """Store (base_title, disambiguation_hint) per tab index and force QTabBar to re-measure tab widths."""
         self._tab_parts = parts_by_index
         # Trigger QTabBarPrivate::refresh() so newly added tabs re-query tabSizeHint()
         self.setIconSize(self.iconSize())
+        self._sync_close_buttons()
         self.updateGeometry()
         self.update()
+
+    def _sync_close_buttons(self) -> None:
+        """Show close button only on the active tab or currently hovered unfocused tab."""
+        cur_idx = self.currentIndex()
+        for i in range(self.count()):
+            holder = self.tabButton(i, QTabBar.ButtonPosition.RightSide)
+            if holder is None:
+                continue
+            btn = holder.findChild(QPushButton, "TabCloseBtn")
+            if btn is not None:
+                btn.setVisible(i == cur_idx or i == self._hovered_tab)
 
     def tabSizeHint(self, index: int) -> QSize:
         """Size each tab to fit its full title and subscript folder hint (up to 255 chars)."""
@@ -83,90 +97,181 @@ class _ScrollableTabBar(QTabBar):
             hint_w = QFontMetrics(hint_font).horizontalAdvance(hint)
             text_w += 5 + hint_w
 
-        # Account for left/right QSS padding (12+8), close button (18), gap, and safety margin
-        needed_w = max(100, text_w + 58, base_size.width())
-        return QSize(needed_w, TAB_BAR_HEIGHT - 1)
+        # Account for left/right padding (22+44), flare inset, close button, and safety margin
+        needed_w = max(136, text_w + 88, base_size.width())
+        return QSize(needed_w, TAB_BAR_HEIGHT)
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Render tabs with subscript disambiguation hint and bottom-only active accent line."""
+        """Render Obsidian-style rounded folder tabs with concave flares and subscript hints."""
         pal = get_active_palette()
-        has_hints = any(hint for _title, hint in self._tab_parts.values())
-        if not has_hints:
-            super().paintEvent(event)
-        else:
-            painter = QStylePainter(self)
-            for index in range(self.count()):
-                opt = QStyleOptionTab()
-                self.initStyleOption(opt, index)
-                parts = self._tab_parts.get(index)
-                if not parts or not parts[1]:
-                    painter.drawControl(QStyle.ControlElement.CE_TabBarTab, opt)
-                    continue
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
-                base_title, hint = parts
-                text_rect = self.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, opt, self)
-                is_selected = bool(opt.state & QStyle.StateFlag.State_Selected)
-                opt.text = ""
-                painter.drawControl(QStyle.ControlElement.CE_TabBarTab, opt)
-
-                painter.save()
-                base_font = QFont(self.font())
-                hint_font = QFont(self.font())
-                hint_font.setPixelSize(10)
-
-                base_fm = QFontMetrics(base_font)
-                hint_fm = QFontMetrics(hint_font)
-                avail_w = max(20, text_rect.width())
-                gap = 5
-
-                hint_w = hint_fm.horizontalAdvance(hint)
-                max_base_w = max(20, avail_w - hint_w - gap)
-                elided_base = base_fm.elidedText(base_title, Qt.TextElideMode.ElideRight, max_base_w)
-                base_w = base_fm.horizontalAdvance(elided_base)
-
-                painter.setFont(base_font)
-                painter.setPen(QColor(pal.text_primary if is_selected else pal.text_secondary))
-                base_rect = QRect(text_rect.left(), text_rect.top(), min(base_w + 2, avail_w), text_rect.height())
-                painter.drawText(
-                    base_rect,
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                    elided_base,
-                )
-
-                rem_x = text_rect.left() + base_w + gap
-                rem_w = text_rect.right() - rem_x + 1
-                if rem_w > 4:
-                    elided_hint = hint_fm.elidedText(hint, Qt.TextElideMode.ElideMiddle, rem_w)
-                    painter.setFont(hint_font)
-                    painter.setPen(QColor(pal.text_muted))
-                    base_center_y = text_rect.top() + (text_rect.height() - base_fm.height()) // 2
-                    sub_y = base_center_y + base_fm.ascent() - hint_fm.ascent() + 3
-                    hint_rect = QRect(rem_x, sub_y, rem_w, hint_fm.height())
-                    painter.drawText(
-                        hint_rect,
-                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                        elided_hint,
-                    )
-                painter.restore()
-
+        w = float(self.width())
+        h = float(self.height())
+        y_line = h - 0.5
         cur_idx = self.currentIndex()
-        if cur_idx >= 0:
-            tab_rect = self.tabRect(cur_idx)
-            if tab_rect.isValid():
-                accent_painter = QStylePainter(self)
-                accent_painter.fillRect(
-                    QRect(tab_rect.left(), tab_rect.bottom() - 1, tab_rect.width(), 2),
-                    QColor(pal.accent),
-                )
+        hover_pos = self.mapFromGlobal(self.cursor().pos())
+        hovered_idx = self.tabAt(hover_pos) if self.rect().contains(hover_pos) else -1
+
+        # Draw base strip background
+        painter.fillRect(self.rect(), QColor(pal.bg_tab_bar))
+
+        # 1. Draw inactive tabs first (with subtle hover pill and vertical dividers)
+        for index in range(self.count()):
+            if index == cur_idx:
+                continue
+            tr = self.tabRect(index)
+            if not tr.isValid():
+                continue
+
+            if index == hovered_idx:
+                hover_r = QRectF(tr.left() + 3.0, tr.top() + 4.0, max(10.0, tr.width() - 6.0), h - 8.0)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(QColor(pal.bg_tab_hover)))
+                painter.drawRoundedRect(hover_r, 6.0, 6.0)
+
+            self._draw_tab_label(painter, index, tr, is_selected=False, pal=pal)
+
+            # Vertical separator on right side unless adjacent to active tab
+            if index + 1 != cur_idx and index < self.count() - 1:
+                sep_x = float(tr.right()) + 0.5
+                painter.setPen(QPen(QColor(pal.border_default), 1.0))
+                painter.drawLine(QPointF(sep_x, 9.0), QPointF(sep_x, h - 9.0))
+
+        # 2. Draw bottom hairline across the strip, leaving a gap under the active tab
+        border_color = QColor("#45454d" if pal.is_dark else pal.border_default)
+        border_pen = QPen(border_color, 1.0)
+        painter.setPen(border_pen)
+        cur_rect = self.tabRect(cur_idx) if cur_idx >= 0 else QRect()
+        flare = 9.0
+        if cur_idx >= 0 and cur_rect.isValid():
+            # Keep both concave flares strictly inside cur_rect so neighboring tabs never clip them
+            x0 = float(cur_rect.left()) + flare + 0.5
+            x1 = float(cur_rect.right()) - flare - 0.5
+            if x0 - flare > 0.0:
+                painter.drawLine(QPointF(0.0, y_line), QPointF(x0 - flare, y_line))
+            if x1 + flare < w:
+                painter.drawLine(QPointF(x1 + flare, y_line), QPointF(w, y_line))
+        else:
+            painter.drawLine(QPointF(0.0, y_line), QPointF(w, y_line))
+
+        # 3. Draw active tab last so its concave flares sit cleanly over the hairline
+        if cur_idx >= 0 and cur_rect.isValid():
+            x0 = float(cur_rect.left()) + flare + 0.5
+            x1 = float(cur_rect.right()) - flare - 0.5
+            y0 = 3.0
+            r = 10.0
+
+            fill_path = QPainterPath()
+            fill_path.moveTo(x0 - flare, h)
+            fill_path.cubicTo(x0 - flare * 0.35, h, x0, h - flare * 0.35, x0, h - flare)
+            fill_path.lineTo(x0, y0 + r)
+            fill_path.quadTo(x0, y0, x0 + r, y0)
+            fill_path.lineTo(x1 - r, y0)
+            fill_path.quadTo(x1, y0, x1, y0 + r)
+            fill_path.lineTo(x1, h - flare)
+            fill_path.cubicTo(x1, h - flare * 0.35, x1 + flare * 0.35, h, x1 + flare, h)
+            fill_path.closeSubpath()
+
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(QColor(pal.bg_editor)))
+            painter.drawPath(fill_path)
+
+            stroke_path = QPainterPath()
+            stroke_path.moveTo(x0 - flare, y_line)
+            stroke_path.cubicTo(x0 - flare * 0.35, y_line, x0, y_line - flare * 0.35, x0, y_line - flare)
+            stroke_path.lineTo(x0, y0 + r)
+            stroke_path.quadTo(x0, y0, x0 + r, y0)
+            stroke_path.lineTo(x1 - r, y0)
+            stroke_path.quadTo(x1, y0, x1, y0 + r)
+            stroke_path.lineTo(x1, y_line - flare)
+            stroke_path.cubicTo(x1, y_line - flare * 0.35, x1 + flare * 0.35, y_line, x1 + flare, y_line)
+
+            painter.setPen(border_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(stroke_path)
+
+            self._draw_tab_label(painter, cur_idx, cur_rect, is_selected=True, pal=pal)
+
+    def _draw_tab_label(self, painter: QPainter, index: int, tr: QRect, is_selected: bool, pal) -> None:
+        """Draw tab title and optional subscript folder hint inside `tr`."""
+        parts = self._tab_parts.get(index)
+        if parts is not None:
+            base_title, hint = parts
+        else:
+            base_title, hint = self.tabText(index), ""
+
+        # Reserve generous left padding and right close button area (centered in y=3..h)
+        left_pad = 22
+        right_pad = 44
+        text_rect = QRect(tr.left() + left_pad, tr.top() + 3, max(16, tr.width() - left_pad - right_pad), tr.height() - 3)
+
+        painter.save()
+        base_font = QFont(self.font())
+        base_font.setPixelSize(12)
+        if is_selected:
+            base_font.setWeight(QFont.Weight.Medium)
+        base_fm = QFontMetrics(base_font)
+
+        if not hint:
+            painter.setFont(base_font)
+            painter.setPen(QColor(pal.text_primary if is_selected else pal.text_dim))
+            elided = base_fm.elidedText(base_title, Qt.TextElideMode.ElideRight, text_rect.width())
+            painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+            painter.restore()
+            return
+
+        hint_font = QFont(self.font())
+        hint_font.setPixelSize(10)
+        hint_fm = QFontMetrics(hint_font)
+        avail_w = max(20, text_rect.width())
+        gap = 5
+
+        hint_w = hint_fm.horizontalAdvance(hint)
+        max_base_w = max(20, avail_w - hint_w - gap)
+        elided_base = base_fm.elidedText(base_title, Qt.TextElideMode.ElideRight, max_base_w)
+        base_w = base_fm.horizontalAdvance(elided_base)
+
+        painter.setFont(base_font)
+        painter.setPen(QColor(pal.text_primary if is_selected else pal.text_dim))
+        base_rect = QRect(text_rect.left(), text_rect.top(), min(base_w + 2, avail_w), text_rect.height())
+        painter.drawText(base_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided_base)
+
+        rem_x = text_rect.left() + base_w + gap
+        rem_w = text_rect.right() - rem_x + 1
+        if rem_w > 4:
+            elided_hint = hint_fm.elidedText(hint, Qt.TextElideMode.ElideMiddle, rem_w)
+            painter.setFont(hint_font)
+            painter.setPen(QColor(pal.text_muted))
+            base_center_y = text_rect.top() + (text_rect.height() - base_fm.height()) // 2
+            sub_y = base_center_y + base_fm.ascent() - hint_fm.ascent() + 3
+            hint_rect = QRect(rem_x, sub_y, rem_w, hint_fm.height())
+            painter.drawText(hint_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided_hint)
+        painter.restore()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        """Show pointing-hand cursor when hovering over a tab."""
+        """Show pointing-hand cursor and close button when hovering over a tab."""
         pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
-        if self.tabAt(pos) >= 0:
+        idx = self.tabAt(pos)
+        if idx >= 0:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
             self.unsetCursor()
+        if idx != self._hovered_tab:
+            self._hovered_tab = idx
+            self._sync_close_buttons()
+            self.update()
         super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        """Hide unfocused tab close buttons when mouse leaves the tab bar."""
+        if self._hovered_tab != -1:
+            self._hovered_tab = -1
+            self._sync_close_buttons()
+            self.update()
+        super().leaveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         """Close tab on middle mouse button click."""
@@ -239,45 +344,36 @@ class EditorTabBar(QWidget):
 
         self._apply_styles()
 
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """Draw bottom hairline under right-side action buttons while tab_bar manages active tab gap."""
+        super().paintEvent(event)
+        pal = get_active_palette()
+        painter = QPainter(self)
+        border_color = QColor("#45454d" if pal.is_dark else pal.border_default)
+        painter.setPen(QPen(border_color, 1.0))
+        y = float(self.height()) - 0.5
+        start_x = float(self.tab_bar.geometry().right() + 1)
+        if start_x < self.width():
+            painter.drawLine(QPointF(start_x, y), QPointF(float(self.width()), y))
+
     def _apply_styles(self) -> None:
         pal = get_active_palette()
         self.setStyleSheet(
             f"""
             QWidget#EditorTabBarContainer {{
                 background-color: {pal.bg_tab_bar};
-                border-bottom: 1px solid {pal.border_default};
+                border-bottom: none;
             }}
             QTabBar#EditorTabBar {{
                 background: transparent;
                 border: none;
             }}
             QTabBar#EditorTabBar::tab {{
-                background-color: {pal.bg_tab_bar};
-                color: {pal.text_dim};
+                background: transparent;
                 border: none;
-                border-right: 1px solid {pal.border_subtle};
-                padding: 0px 8px 0px 12px;
-                min-width: 100px;
-                height: 32px;
-                margin-top: 2px;
-                font-size: 12px;
-            }}
-            QTabBar#EditorTabBar::tab:hover {{
-                background-color: {pal.bg_tab_hover};
-                color: {pal.text_secondary};
-            }}
-            QTabBar#EditorTabBar::tab:selected {{
-                background-color: {pal.bg_editor};
-                color: {pal.text_primary};
-                border-top: 1px solid {pal.border_default};
-                border-left: 1px solid {pal.border_default};
-                border-right: 1px solid {pal.border_default};
-                border-bottom: 1px solid {pal.bg_editor};
-                border-top-left-radius: 7px;
-                border-top-right-radius: 7px;
-                margin-top: 1px;
-                height: 33px;
-                font-weight: 500;
+                padding: 0px 22px 0px 22px;
+                min-width: 136px;
+                height: 36px;
             }}
             QTabBar#EditorTabBar QToolButton {{
                 background-color: {pal.bg_card};
@@ -291,32 +387,44 @@ class EditorTabBar(QWidget):
             """
         )
 
-    def _make_close_button(self, path: Path) -> QPushButton:
-        btn = QPushButton(parent=self.tab_bar)
+    def _make_close_button(self, path: Path) -> QWidget:
+        holder = QWidget(parent=self.tab_bar)
+        holder.setObjectName("TabCloseHolder")
+        holder.setFixedSize(32, 22)
+        holder.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        h_layout = QHBoxLayout(holder)
+        h_layout.setContentsMargins(0, 3, 14, 0)
+        h_layout.setSpacing(0)
+
+        pal = get_active_palette()
+        hover_bg = "rgba(255, 255, 255, 22)" if pal.is_dark else "rgba(0, 0, 0, 14)"
+
+        btn = QPushButton(parent=holder)
         btn.setObjectName("TabCloseBtn")
         btn.setIcon(create_close_icon("#7a7a82", size=11))
         btn.setFixedSize(18, 18)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setToolTip("Close Tab (Ctrl+W)")
         btn.setStyleSheet(
-            """
-            QPushButton#TabCloseBtn {
+            f"""
+            QPushButton#TabCloseBtn {{
                 background: transparent;
                 border: none;
                 border-radius: 4px;
                 padding: 0px;
-            }
-            QPushButton#TabCloseBtn:hover {
-                background-color: rgba(255, 255, 255, 22);
-            }
+            }}
+            QPushButton#TabCloseBtn:hover {{
+                background-color: {hover_bg};
+            }}
             """
         )
-        btn.clicked.connect(lambda _checked=False, b=btn: self._on_close_button_clicked(b))
-        return btn
+        btn.clicked.connect(lambda _checked=False, h=holder: self._on_close_button_clicked(h))
+        h_layout.addWidget(btn)
+        return holder
 
-    def _on_close_button_clicked(self, btn: QPushButton) -> None:
+    def _on_close_button_clicked(self, holder: QWidget) -> None:
         for i in range(self.tab_bar.count()):
-            if self.tab_bar.tabButton(i, QTabBar.ButtonPosition.RightSide) is btn:
+            if self.tab_bar.tabButton(i, QTabBar.ButtonPosition.RightSide) is holder:
                 self._close_index(i)
                 return
 
@@ -423,6 +531,7 @@ class EditorTabBar(QWidget):
         self.tab_bar.setTabData(idx, path)
         self.tab_bar.setTabToolTip(idx, str(path))
         self.tab_bar.setTabButton(idx, QTabBar.ButtonPosition.RightSide, self._make_close_button(path))
+        self.tab_bar._sync_close_buttons()
         if activate:
             self.tab_bar.setCurrentIndex(idx)
         self.tab_bar.blockSignals(prev_block)

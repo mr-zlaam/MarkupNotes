@@ -109,7 +109,7 @@ class TestTabBarAndBreadcrumbsUI(unittest.TestCase):
             self.assertEqual(len(bar.tab_bar.tabText(1)), 255)
             self.assertTrue(bar.tab_bar.tabText(1).endswith("..."))
             self.assertGreater(bar.tab_bar.tabSizeHint(0).width(), 300)
-            self.assertEqual(bar.tab_bar.height(), 34)
+            self.assertEqual(bar.tab_bar.height(), 36)
             bar.deleteLater()
 
     def test_long_folder_hint_is_not_truncated_under_short_title(self) -> None:
