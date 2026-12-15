@@ -396,17 +396,18 @@ def render_table(
             painter.drawText(text_rect, int(region.alignments[c_idx]), clean_text)
             x_cursor += w
 
-    # Vertical column dividers (inside clip)
-    grid_pen = QPen(QColor(pal.border_default), 1.0)
+    # Vertical column dividers (crisp 1px non-antialiased lines matching outer border)
+    grid_pen = QPen(QColor(pal.border_strong), 1.0)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     painter.setPen(grid_pen)
     x_cursor = table_rect.left() - clamped_scroll
     for c_idx in range(num_cols - 1):
         x_cursor += col_widths[c_idx]
         painter.drawLine(
-            int(x_cursor),
-            int(table_rect.top()),
-            int(x_cursor),
-            int(table_rect.bottom()),
+            int(round(x_cursor)),
+            int(round(table_rect.top())),
+            int(round(x_cursor)),
+            int(round(table_rect.bottom())),
         )
 
     # Disable clipping for horizontal lines and outer border
@@ -420,11 +421,12 @@ def render_table(
         else:
             painter.setPen(grid_pen)
         painter.drawLine(
-            int(table_rect.left()),
-            int(y),
-            int(table_rect.right()),
-            int(y),
+            int(round(table_rect.left())),
+            int(round(y)),
+            int(round(table_rect.right())),
+            int(round(y)),
         )
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
     # Horizontal scrollbar if table overflows
     sb_info = get_table_scrollbar_geometry(table_rect, content_w, clamped_scroll)
