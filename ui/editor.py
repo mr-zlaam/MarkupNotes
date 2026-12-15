@@ -2784,6 +2784,8 @@ class MarkdownEditor(QTextEdit):
                             prev_qm = QUOTE_RE.match(prev_b.text()) if prev_b.isValid() else None
                             next_b = block.next()
                             next_qm = QUOTE_RE.match(next_b.text()) if next_b.isValid() else None
+                            prev_bot = float(self.cursorRect(QTextCursor(prev_b)).bottom()) if prev_b.isValid() else top_y
+                            next_top = float(self.cursorRect(QTextCursor(next_b)).top()) if next_b.isValid() else bot_y
                             bar_color = QColor(pal.border_strong if pal.name == "light" else "#545462")
 
                             for lvl in range(level_bar):
@@ -2795,8 +2797,8 @@ class MarkdownEditor(QTextEdit):
                                 if not (connects_prev and connects_next):
                                     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
                                 painter.setPen(pen)
-                                y1 = top_y - 1.0 if connects_prev else top_y + 2.0
-                                y2 = bot_y + 1.0 if connects_next else bot_y - 2.0
+                                y1 = min(top_y, prev_bot) - 1.0 if connects_prev else top_y + 2.0
+                                y2 = max(bot_y, next_top) + 1.0 if connects_next else bot_y - 2.0
                                 painter.drawLine(QPointF(bx, y1), QPointF(bx, y2))
                             painter.restore()
 
