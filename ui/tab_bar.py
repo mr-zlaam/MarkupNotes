@@ -141,15 +141,15 @@ class _ScrollableTabBar(QTabBar):
                 painter.drawLine(QPointF(sep_x, 9.0), QPointF(sep_x, h - 9.0))
 
         # 2. Draw bottom hairline across the strip, leaving a gap under the active tab
-        border_color = QColor("#45454d" if pal.is_dark else pal.border_default)
+        border_color = QColor("#585864" if pal.is_dark else "#b8b8c4")
         border_pen = QPen(border_color, 1.0)
         painter.setPen(border_pen)
         cur_rect = self.tabRect(cur_idx) if cur_idx >= 0 else QRect()
-        flare = 9.0
+        flare = 6.0
+        inset = 2.5
         if cur_idx >= 0 and cur_rect.isValid():
-            # Keep both concave flares strictly inside cur_rect so neighboring tabs never clip them
-            x0 = float(cur_rect.left()) + flare + 0.5
-            x1 = float(cur_rect.right()) - flare - 0.5
+            x0 = float(cur_rect.left()) + inset
+            x1 = float(cur_rect.right()) - inset
             if x0 - flare > 0.0:
                 painter.drawLine(QPointF(0.0, y_line), QPointF(x0 - flare, y_line))
             if x1 + flare < w:
@@ -157,10 +157,10 @@ class _ScrollableTabBar(QTabBar):
         else:
             painter.drawLine(QPointF(0.0, y_line), QPointF(w, y_line))
 
-        # 3. Draw active tab last so its concave flares sit cleanly over the hairline
+        # 3. Draw active tab last so its concave flares sit cleanly over the hairline with zero gap
         if cur_idx >= 0 and cur_rect.isValid():
-            x0 = float(cur_rect.left()) + flare + 0.5
-            x1 = float(cur_rect.right()) - flare - 0.5
+            x0 = float(cur_rect.left()) + inset
+            x1 = float(cur_rect.right()) - inset
             y0 = 3.0
             r = 10.0
 
@@ -349,7 +349,7 @@ class EditorTabBar(QWidget):
         super().paintEvent(event)
         pal = get_active_palette()
         painter = QPainter(self)
-        border_color = QColor("#45454d" if pal.is_dark else pal.border_default)
+        border_color = QColor("#585864" if pal.is_dark else "#b8b8c4")
         painter.setPen(QPen(border_color, 1.0))
         y = float(self.height()) - 0.5
         start_x = float(self.tab_bar.geometry().right() + 1)
