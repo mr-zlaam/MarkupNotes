@@ -577,7 +577,7 @@ class MarkdownEditor(QTextEdit):
                 padding: 0px;
             }}
         """)
-        self.setViewportMargins(h_pad, 6, h_pad, 0)
+        self.setViewportMargins(h_pad, 22, h_pad, 0)
 
     def set_font_size(self, size_pt: int) -> None:
         """Set the editor base font size in points and update stylesheet."""
@@ -5857,17 +5857,17 @@ class EditorPanel(QWidget):
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.setSpacing(0)
 
-        # Top header bar (Folder/meta info, word count, action icons) placed above tabs
-        header_container = QWidget(parent=self)
-        header_container.setObjectName("EditorTopBar")
-        header_container.setFixedHeight(34)
-        self._header_container = header_container
-        header = QHBoxLayout(header_container)
-        header.setContentsMargins(14, 4, 14, 4)
-        header.setSpacing(6)
+        # Horizontally scrollable Obsidian / VS Code-style tab strip (with action icons on the right)
+        self.tab_bar = EditorTabBar(parent=self)
+        self.tab_bar.outline_requested.connect(self.outline_requested.emit)
+        self.outline_btn = self.tab_bar.outline_btn
+        outer_layout.addWidget(self.tab_bar)
 
-        # Button to expand notes list when collapsed
-        self.expand_notes_btn = QPushButton(parent=self)
+        self.meta_label = QLabel("", parent=self)
+        self.meta_label.setVisible(False)
+
+        # Button to expand notes list when collapsed (placed on left of tab strip)
+        self.expand_notes_btn = QPushButton(parent=self.tab_bar)
         self.expand_notes_btn.setObjectName("IconButton")
         self.expand_notes_btn.setIcon(create_notes_toggle_icon("#8e8e93", size=15))
         self.expand_notes_btn.setToolTip("Show Notes List")
@@ -5875,46 +5875,40 @@ class EditorPanel(QWidget):
         self.expand_notes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.expand_notes_btn.setVisible(False)
         self.expand_notes_btn.clicked.connect(self.expand_notes_requested.emit)
-        header.addWidget(self.expand_notes_btn)
-
-        self.meta_label = QLabel("", parent=self)
-        self.meta_label.setStyleSheet("color: #7a7a7a; font-size: 11px;")
-        header.addWidget(self.meta_label)
-
-        header.addStretch()
+        self.tab_bar.add_left_widget(self.expand_notes_btn)
 
         # Global Full-Text Vault Search Button (Ctrl+Shift+F)
-        self.global_search_btn = QPushButton(parent=self)
+        self.global_search_btn = QPushButton(parent=self.tab_bar)
         self.global_search_btn.setObjectName("IconButton")
         self.global_search_btn.setIcon(create_search_icon("#8e8e93", size=15))
         self.global_search_btn.setToolTip("Search Across All Notes (Ctrl+Shift+F)")
         self.global_search_btn.setFixedSize(26, 26)
         self.global_search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.global_search_btn.clicked.connect(self.global_search_requested.emit)
-        header.addWidget(self.global_search_btn)
+        self.tab_bar.add_right_widget(self.global_search_btn)
 
         # Cloud Backup & Sync Button
-        self.backup_btn = QPushButton(parent=self)
+        self.backup_btn = QPushButton(parent=self.tab_bar)
         self.backup_btn.setObjectName("IconButton")
         self.backup_btn.setIcon(create_backup_icon("#8e8e93", size=15))
         self.backup_btn.setToolTip("Cloud Backup & Version History (Ctrl+Shift+B)")
         self.backup_btn.setFixedSize(26, 26)
         self.backup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.backup_btn.clicked.connect(self.backup_requested.emit)
-        header.addWidget(self.backup_btn)
+        self.tab_bar.add_right_widget(self.backup_btn)
 
         # Open Markdown File Button
-        self.open_file_btn = QPushButton(parent=self)
+        self.open_file_btn = QPushButton(parent=self.tab_bar)
         self.open_file_btn.setObjectName("IconButton")
         self.open_file_btn.setIcon(create_open_file_icon("#8e8e93", size=15))
         self.open_file_btn.setToolTip("Open Markdown File (Ctrl+O)")
         self.open_file_btn.setFixedSize(26, 26)
         self.open_file_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.open_file_btn.clicked.connect(self.open_file_requested.emit)
-        header.addWidget(self.open_file_btn)
+        self.tab_bar.add_right_widget(self.open_file_btn)
 
         # Export Note Button (PDF / HTML / Markdown)
-        self.export_btn = QPushButton(parent=self)
+        self.export_btn = QPushButton(parent=self.tab_bar)
         self.export_btn.setObjectName("IconButton")
         self.export_btn.setIcon(create_export_icon("#8e8e93", size=15))
         self.export_btn.setToolTip("Export Note (Ctrl+E)")
@@ -5922,35 +5916,27 @@ class EditorPanel(QWidget):
         self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn.setEnabled(False)
         self.export_btn.clicked.connect(self._show_export_menu)
-        header.addWidget(self.export_btn)
+        self.tab_bar.add_right_widget(self.export_btn)
 
         # Keyboard Shortcuts Cheatsheet Button (Ctrl+/)
-        self.shortcuts_btn = QPushButton(parent=self)
+        self.shortcuts_btn = QPushButton(parent=self.tab_bar)
         self.shortcuts_btn.setObjectName("IconButton")
         self.shortcuts_btn.setIcon(create_keyboard_icon("#8e8e93", size=15))
         self.shortcuts_btn.setToolTip("Keyboard Shortcuts (Ctrl+/)")
         self.shortcuts_btn.setFixedSize(26, 26)
         self.shortcuts_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.shortcuts_btn.clicked.connect(self._show_shortcuts_dialog)
-        header.addWidget(self.shortcuts_btn)
+        self.tab_bar.add_right_widget(self.shortcuts_btn)
 
         # Dedicated Settings Page Button (Ctrl+,)
-        self.settings_btn = QPushButton(parent=self)
+        self.settings_btn = QPushButton(parent=self.tab_bar)
         self.settings_btn.setObjectName("IconButton")
         self.settings_btn.setIcon(create_settings_icon("#8e8e93", size=15))
         self.settings_btn.setToolTip("Settings (Ctrl+,)")
         self.settings_btn.setFixedSize(26, 26)
         self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_btn.clicked.connect(self.settings_requested.emit)
-        header.addWidget(self.settings_btn)
-
-        outer_layout.addWidget(header_container)
-
-        # Horizontally scrollable Obsidian / VS Code-style tab strip
-        self.tab_bar = EditorTabBar(parent=self)
-        self.tab_bar.outline_requested.connect(self.outline_requested.emit)
-        self.outline_btn = self.tab_bar.outline_btn
-        outer_layout.addWidget(self.tab_bar)
+        self.tab_bar.add_right_widget(self.settings_btn)
 
         # VS Code-style breadcrumb path bar at the top of the active file
         self.breadcrumb_bar = BreadcrumbBar(parent=self)
@@ -6190,12 +6176,12 @@ class EditorPanel(QWidget):
         if bar_w > available_w:
             bar_w = available_w
 
-        # Vertical position: anchored directly below the header
-        top_y = 40
-        if hasattr(self, "export_btn") and self.export_btn.isVisible():
-            btn_bottom = self.export_btn.geometry().bottom()
-            if btn_bottom > 0:
-                top_y = btn_bottom + 6
+        # Vertical position: anchored directly below the tab strip
+        top_y = 42
+        if hasattr(self, "tab_bar") and self.tab_bar.isVisible():
+            tb_bottom = self.tab_bar.geometry().bottom()
+            if tb_bottom > 0:
+                top_y = tb_bottom + 6
 
         # Height based on sizeHint (accounts for whether Replace row is open)
         h = self.find_replace_bar.sizeHint().height()

@@ -309,8 +309,9 @@ class EditorTabBar(QWidget):
         self.setFixedHeight(TAB_BAR_HEIGHT)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 4, 0)
+        layout.setContentsMargins(0, 0, 6, 0)
         layout.setSpacing(2)
+        self._layout = layout
 
         self._root_dir: Optional[Path] = None
         self._base_titles: Dict[Path, str] = {}
@@ -344,15 +345,28 @@ class EditorTabBar(QWidget):
 
         self._apply_styles()
 
+    def add_left_widget(self, widget: QWidget) -> None:
+        """Insert a compact action button to the left of the tab strip."""
+        widget.setParent(self)
+        self._layout.insertWidget(0, widget)
+
+    def add_right_widget(self, widget: QWidget) -> None:
+        """Append a compact action button to the right of the tab strip."""
+        widget.setParent(self)
+        self._layout.addWidget(widget)
+
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Draw bottom hairline under right-side action buttons while tab_bar manages active tab gap."""
+        """Draw bottom hairline under left/right action buttons while tab_bar manages active tab gap."""
         super().paintEvent(event)
         pal = get_active_palette()
         painter = QPainter(self)
         border_color = QColor("#585864" if pal.is_dark else "#b8b8c4")
         painter.setPen(QPen(border_color, 1.0))
         y = float(self.height()) - 0.5
-        start_x = float(self.tab_bar.geometry().right() + 1)
+        tb_geom = self.tab_bar.geometry()
+        if tb_geom.left() > 0:
+            painter.drawLine(QPointF(0.0, y), QPointF(float(tb_geom.left() - 1), y))
+        start_x = float(tb_geom.right() + 1)
         if start_x < self.width():
             painter.drawLine(QPointF(start_x, y), QPointF(float(self.width()), y))
 
