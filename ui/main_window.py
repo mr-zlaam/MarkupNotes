@@ -7,7 +7,7 @@ import time
 from typing import List, Optional, Union
 
 from PyQt6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QTimer, QVariantAnimation, Qt
-from PyQt6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent, QIcon, QKeyEvent, QKeySequence, QPainter, QPixmap, QShortcut
+from PyQt6.QtGui import QCloseEvent, QColor, QDragEnterEvent, QDropEvent, QIcon, QKeyEvent, QKeySequence, QPainter, QPixmap, QShortcut
 from PyQt6.QtWidgets import QApplication, QMainWindow, QMessageBox, QSplitter, QStackedWidget, QWidget
 
 from core.config import ConfigManager
@@ -47,10 +47,15 @@ class _DrawerSlideOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     def paintEvent(self, _event) -> None:
-        if self._pixmap.isNull():
-            return
         painter = QPainter(self)
-        painter.drawPixmap(0, 0, self._pixmap)
+        if not self._pixmap.isNull():
+            painter.drawPixmap(0, 0, self._pixmap)
+        else:
+            from ui.theme import get_active_palette
+            pal = get_active_palette()
+            painter.fillRect(self.rect(), QColor(pal.bg_window))
+            painter.setPen(QColor(pal.border_default))
+            painter.drawLine(0, 0, 0, self.height())
         painter.end()
 
 
@@ -258,6 +263,10 @@ class MainWindow(QMainWindow):
         editor_w = max(300, total_w - folders_w - notes_w)
 
         self.splitter.setSizes([folders_w, notes_w, editor_w, 0])
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setStretchFactor(2, 1)
+        self.splitter.setStretchFactor(3, 0)
         self.splitter.splitterMoved.connect(self._on_splitter_moved)
         self._apply_ui_scale(self.config.general.ui_scale)
         self._update_panel_buttons()
@@ -859,6 +868,10 @@ class MainWindow(QMainWindow):
         total_w = self.width()
         editor_w = max(300, total_w - folders_w - notes_w)
         self.splitter.setSizes([folders_w, notes_w, editor_w, 0])
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setStretchFactor(2, 1)
+        self.splitter.setStretchFactor(3, 0)
         self.sidebar.show()
         self.note_list.show()
         self._update_panel_buttons()
@@ -1919,14 +1932,21 @@ class MainWindow(QMainWindow):
                 self._drawer_overlay.deleteLater()
                 self._drawer_overlay = None
 
+            def _apply_splitter_atomic(sizes_list: List[int]) -> None:
+                self.editor.setUpdatesEnabled(False)
+                try:
+                    self.splitter.setSizes(sizes_list)
+                    ed = self.editor.editor
+                    if ed._margin_timer.isActive():
+                        ed._margin_timer.stop()
+                    ed._update_block_margins()
+                    ed._sync_viewport_overlays()
+                finally:
+                    self.editor.setUpdatesEnabled(True)
+
             if target_w > 0:
                 self.right_sidebar.setMinimumWidth(0)
-                self.right_sidebar.resize(target_w, h)
-                if self.right_sidebar.currentWidget() is self.backup_panel:
-                    self.backup_panel.refresh_status()
-                else:
-                    self._refresh_outline_panel()
-                snap = self.right_sidebar.grab()
+                snap = QPixmap()
                 drawer_w = target_w
                 start_x = total_w
                 end_x = total_w - target_w
@@ -1936,7 +1956,7 @@ class MainWindow(QMainWindow):
                 start_x = total_w - drawer_w
                 end_x = total_w
                 self.right_sidebar.setMinimumWidth(0)
-                self.splitter.setSizes([folders_w, notes_w, max(200, total_w - folders_w - notes_w), 0])
+                _apply_splitter_atomic([folders_w, notes_w, max(200, total_w - folders_w - notes_w), 0])
 
             overlay = _DrawerSlideOverlay(snap, parent=self.splitter)
             overlay.setGeometry(start_x, 0, drawer_w, h)
@@ -1959,9 +1979,13 @@ class MainWindow(QMainWindow):
                 overlay.deleteLater()
                 if target_w > 0:
                     editor_w = max(200, total_w - folders_w - notes_w - target_w)
-                    self.splitter.setSizes([folders_w, notes_w, editor_w, target_w])
-                    min_w = 280 if self.right_sidebar.currentWidget() is self.backup_panel else 240
-                    self.right_sidebar.setMinimumWidth(min_w)
+                    _apply_splitter_atomic([folders_w, notes_w, editor_w, target_w])
+                    if self.right_sidebar.currentWidget() is self.backup_panel:
+                        self.right_sidebar.setMinimumWidth(280)
+                        self.backup_panel.refresh_status()
+                    else:
+                        self.right_sidebar.setMinimumWidth(240)
+                        self._refresh_outline_panel()
                 self._update_panel_buttons()
 
             anim.finished.connect(_on_backup_finish)
