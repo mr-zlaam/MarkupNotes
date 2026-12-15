@@ -46,6 +46,15 @@ def create_sidebar_toggle_icon(
     return render_lucide_icon("panel-left", color=color, size=size, stroke_width=stroke_width)
 
 
+def create_right_sidebar_icon(
+    color: str = "#8e8e93",
+    size: int = 16,
+    stroke_width: float = 1.4,
+) -> QIcon:
+    """Generate a modern right sidebar toggle vector icon."""
+    return render_lucide_icon("panel-right", color=color, size=size, stroke_width=stroke_width)
+
+
 def create_notes_toggle_icon(
     color: str = "#8e8e93",
     size: int = 16,

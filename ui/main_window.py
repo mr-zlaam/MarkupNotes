@@ -8,7 +8,7 @@ from typing import List, Optional, Union
 
 from PyQt6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QTimer, QVariantAnimation, Qt
 from PyQt6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent, QIcon, QKeyEvent, QKeySequence, QShortcut
-from PyQt6.QtWidgets import QApplication, QMainWindow, QMessageBox, QSplitter, QWidget
+from PyQt6.QtWidgets import QApplication, QMainWindow, QMessageBox, QSplitter, QStackedWidget, QWidget
 
 from core.config import ConfigManager
 from core.file_ops_undo import FileOpRecord, FileOperationUndoStack
@@ -19,6 +19,7 @@ from ui.dialogs import ModernConfirmDialog, ModernInputDialog, ModernMessageDial
 from ui.editor import EditorPanel
 from ui.global_search_dialog import GlobalSearchDialog
 from ui.note_list import NoteListPanel
+from ui.outline_panel import OutlinePanel
 from ui.quick_open_dialog import QuickOpenDialog
 from ui.sidebar import FolderSidebar
 from utils.doc_cache import STARTUP_DEFER_LOAD_BYTES, get_file_stat_signature
@@ -173,6 +174,7 @@ class MainWindow(QMainWindow):
         self.editor.expand_notes_requested.connect(self._toggle_notes_list)
         self.editor.open_file_requested.connect(self._on_open_file_dialog)
         self.editor.global_search_requested.connect(self._on_global_search)
+        self.editor.outline_requested.connect(self.toggle_outline_panel)
         self.editor.backup_requested.connect(self.toggle_backup_panel)
         self.editor.settings_requested.connect(self._show_settings_dialog)
         self.editor.zoom_in_requested.connect(self._on_zoom_in)
@@ -201,16 +203,37 @@ class MainWindow(QMainWindow):
         if app_inst is not None:
             app_inst.installEventFilter(self)
 
-        # 4. Far Right: Backup & Version History Panel
+        # 4. Far Right: Stacked Right Sidebar (Backup Panel & Document Outline Panel)
+        self.right_sidebar = QStackedWidget(parent=self.splitter)
+        self.right_sidebar.setObjectName("RightSidebarStack")
+        self.right_sidebar.setMinimumWidth(0)
+        self.right_sidebar.setMaximumWidth(400)
+
         self.backup_panel = BackupPanel(
             storage_manager=self.storage,
             config_manager=self.config_manager,
-            parent=self.splitter,
+            parent=self.right_sidebar,
         )
         self.backup_panel.close_requested.connect(self.toggle_backup_panel)
         self.backup_panel.changes_updated.connect(self.editor.set_backup_changes_count)
         self.backup_panel.note_reverted.connect(self._on_note_reverted)
         self.backup_panel.sync_completed.connect(self._on_sync_completed)
+        self.right_sidebar.addWidget(self.backup_panel)
+
+        self.outline_panel = OutlinePanel(parent=self.right_sidebar)
+        self.outline_panel.close_requested.connect(self.toggle_outline_panel)
+        self.outline_panel.heading_clicked.connect(self.editor.editor._jump_to_sticky_heading)
+        self.right_sidebar.addWidget(self.outline_panel)
+
+        # Keep Document Outline synced with editor headings and active section
+        self._outline_sync_timer = QTimer(self)
+        self._outline_sync_timer.setSingleShot(True)
+        self._outline_sync_timer.setInterval(120)
+        self._outline_sync_timer.timeout.connect(self._refresh_outline_panel)
+        self.editor.editor.textChanged.connect(self._schedule_outline_sync)
+        self.editor.editor.cursorPositionChanged.connect(self._sync_outline_active_heading)
+        self.editor.editor.verticalScrollBar().valueChanged.connect(self._sync_outline_active_heading)
+        self.editor.note_loaded.connect(self._on_editor_note_loaded)
 
         # Restore layout from configuration
         folders_w = self.config.layout.folders_width if self.config.layout.folders_visible else 0
@@ -236,6 +259,9 @@ class MainWindow(QMainWindow):
         open_file_sc.activated.connect(self._on_open_file_dialog)
 
         # Toggle Cloud Backup Panel (Ctrl+Shift+B)
+        outline_sc = QShortcut(QKeySequence("Ctrl+Shift+O"), self)
+        outline_sc.activated.connect(self.toggle_outline_panel)
+
         backup_sc = QShortcut(QKeySequence("Ctrl+Shift+B"), self)
         backup_sc.activated.connect(self.toggle_backup_panel)
 
@@ -759,6 +785,8 @@ class MainWindow(QMainWindow):
             self.note_list.list_widget.viewport().update()
             if hasattr(self, "backup_panel") and hasattr(self.backup_panel, "_apply_styles"):
                 self.backup_panel._apply_styles()
+            if hasattr(self, "outline_panel") and hasattr(self.outline_panel, "refresh_theme"):
+                self.outline_panel.refresh_theme()
             if self._settings_dialog is not None and hasattr(self._settings_dialog, "refresh_theme"):
                 self._settings_dialog.refresh_theme()
             for overlay in (self._active_search_overlay, self._active_modal_overlay):
@@ -1870,7 +1898,8 @@ class MainWindow(QMainWindow):
         if pane_index == 3:
             folders_w, notes_w = sizes[0], sizes[1]
             self.backup_panel._is_sliding = True
-            self.backup_panel.setMinimumWidth(0)
+            self.outline_panel._is_sliding = True
+            self.right_sidebar.setMinimumWidth(0)
             anim = QVariantAnimation(self)
             anim.setDuration(180)
             anim.setStartValue(start_w)
@@ -1885,11 +1914,16 @@ class MainWindow(QMainWindow):
             def _on_backup_finish() -> None:
                 self._active_pane_anim = None
                 self.backup_panel._is_sliding = False
+                self.outline_panel._is_sliding = False
                 editor_w = max(200, total_w - folders_w - notes_w - target_w)
                 self.splitter.setSizes([folders_w, notes_w, editor_w, target_w])
                 if target_w > 0:
-                    self.backup_panel.setMinimumWidth(280)
-                    self.backup_panel.refresh_status()
+                    if self.right_sidebar.currentWidget() is self.backup_panel:
+                        self.right_sidebar.setMinimumWidth(280)
+                        self.backup_panel.refresh_status()
+                    else:
+                        self.right_sidebar.setMinimumWidth(240)
+                        self._refresh_outline_panel()
                 self._update_panel_buttons()
 
             anim.valueChanged.connect(_on_backup_step)
@@ -1983,9 +2017,60 @@ class MainWindow(QMainWindow):
 
         backup_w = sizes[3]
         if backup_w > 20:
-            self._animate_splitter_pane(pane_index=3, target_w=0)
+            if self.right_sidebar.currentWidget() is not self.backup_panel:
+                self.right_sidebar.setCurrentWidget(self.backup_panel)
+                self.right_sidebar.setMinimumWidth(280)
+                self.backup_panel.refresh_status()
+            else:
+                self._animate_splitter_pane(pane_index=3, target_w=0)
         else:
+            self.right_sidebar.setCurrentWidget(self.backup_panel)
             self._animate_splitter_pane(pane_index=3, target_w=320)
+
+    def toggle_outline_panel(self) -> None:
+        """Toggle right-side Document Outline panel with smooth slide animation."""
+        sizes = list(self.splitter.sizes())
+        if len(sizes) < 4:
+            return
+
+        right_w = sizes[3]
+        if right_w > 20:
+            if self.right_sidebar.currentWidget() is not self.outline_panel:
+                self.right_sidebar.setCurrentWidget(self.outline_panel)
+                self.right_sidebar.setMinimumWidth(240)
+                self._refresh_outline_panel()
+            else:
+                self._animate_splitter_pane(pane_index=3, target_w=0)
+        else:
+            self.right_sidebar.setCurrentWidget(self.outline_panel)
+            self._animate_splitter_pane(pane_index=3, target_w=280)
+
+    def _on_editor_note_loaded(self) -> None:
+        if hasattr(self, "right_sidebar") and self.splitter.sizes()[3] > 20 and self.right_sidebar.currentWidget() is self.outline_panel:
+            self.editor.editor._headings_dirty = True
+            self._refresh_outline_panel()
+
+    def _schedule_outline_sync(self) -> None:
+        if hasattr(self, "right_sidebar") and self.splitter.sizes()[3] > 20 and self.right_sidebar.currentWidget() is self.outline_panel:
+            self._outline_sync_timer.start()
+
+    def _refresh_outline_panel(self) -> None:
+        if not hasattr(self, "outline_panel"):
+            return
+        ed = self.editor.editor
+        if getattr(ed, "_headings_dirty", True):
+            ed._rebuild_heading_index()
+        self.outline_panel.set_headings(ed._cached_headings)
+        self._sync_outline_active_heading()
+
+    def _sync_outline_active_heading(self, *_args: object) -> None:
+        if not hasattr(self, "outline_panel") or self.right_sidebar.currentWidget() is not self.outline_panel:
+            return
+        if self.splitter.sizes()[3] <= 20:
+            return
+        ed = self.editor.editor
+        cur_bn = ed.textCursor().blockNumber()
+        self.outline_panel.set_active_block(cur_bn)
 
     def _on_quick_sync(self) -> None:
         """Execute quick cloud sync (Ctrl+Shift+S)."""

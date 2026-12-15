@@ -124,6 +124,7 @@ from utils.note_io import count_words_fast
 from utils.undo_manager import PlainTextUndoManager
 from utils.icons import (
     create_backup_icon,
+    create_bullet_list_icon,
     create_copy_icon,
     create_edit_icon,
     create_export_icon,
@@ -131,6 +132,7 @@ from utils.icons import (
     create_keyboard_icon,
     create_notes_toggle_icon,
     create_open_file_icon,
+    create_right_sidebar_icon,
     create_search_icon,
     create_settings_icon,
     create_sidebar_toggle_icon,
@@ -268,6 +270,7 @@ class MarkdownEditor(QTextEdit):
     image_pasted = pyqtSignal()
     external_files_dropped = pyqtSignal(list)  # Emits List[Path]
     folder_breadcrumb_clicked = pyqtSignal(Path)
+    note_loaded = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
@@ -4720,14 +4723,18 @@ class MarkdownEditor(QTextEdit):
             self.scroll_to_top_btn.move(bx, by)
             self.scroll_to_top_btn.raise_()
 
-    def _jump_to_sticky_heading(self, block_number: int, y_top: float) -> None:
-        """Scroll clicked sticky heading above center (70% below) and place cursor at line end."""
+    def _jump_to_sticky_heading(self, block_number: int, y_top: Optional[float] = None) -> None:
+        """Scroll clicked sticky/outline heading near top and place cursor at line end."""
         block = self.document().findBlockByNumber(block_number)
         if block.isValid():
+            if y_top is None:
+                y_top = float(self.document().documentLayout().blockBoundingRect(block).top())
             cur = self.textCursor()
             cur.setPosition(block.position())
             cur.movePosition(QTextCursor.MoveOperation.EndOfBlock)
             self.setTextCursor(cur)
+        elif y_top is None:
+            y_top = 0.0
         vp_h = self.viewport().height()
         target_scroll = max(0, int(y_top - (vp_h * 0.1)))
         self.verticalScrollBar().setValue(target_scroll)
@@ -5680,6 +5687,7 @@ class EditorPanel(QWidget):
     expand_notes_requested = pyqtSignal()
     open_file_requested = pyqtSignal()
     global_search_requested = pyqtSignal()
+    outline_requested = pyqtSignal()
     backup_requested = pyqtSignal()
     settings_requested = pyqtSignal()
     zoom_in_requested = pyqtSignal()
@@ -5692,6 +5700,7 @@ class EditorPanel(QWidget):
     image_pasted = pyqtSignal()
     external_files_dropped = pyqtSignal(list)  # Emits List[Path]
     folder_breadcrumb_clicked = pyqtSignal(Path)
+    note_loaded = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
@@ -5767,6 +5776,16 @@ class EditorPanel(QWidget):
         self.global_search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.global_search_btn.clicked.connect(self.global_search_requested.emit)
         header.addWidget(self.global_search_btn)
+
+        # Document Outline (Table of Contents) Right Sidebar Button
+        self.outline_btn = QPushButton(parent=self)
+        self.outline_btn.setObjectName("IconButton")
+        self.outline_btn.setIcon(create_right_sidebar_icon("#8e8e93", size=15))
+        self.outline_btn.setToolTip("Document Outline (Ctrl+Shift+O)")
+        self.outline_btn.setFixedSize(26, 26)
+        self.outline_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.outline_btn.clicked.connect(self.outline_requested.emit)
+        header.addWidget(self.outline_btn)
 
         # Cloud Backup & Sync Button
         self.backup_btn = QPushButton(parent=self)
@@ -6499,6 +6518,7 @@ class EditorPanel(QWidget):
             mtime_ns=mtime_ns,
             size_bytes=size_bytes,
         )
+        self.note_loaded.emit()
 
     def _on_async_note_failed(self, gen_id: int, path: Path) -> None:
         """Gracefully recover if an async large-note read failed."""
@@ -6584,6 +6604,7 @@ class EditorPanel(QWidget):
             self.editor.blockSignals(False)
             if hasattr(self, "breadcrumb_bar"):
                 self.breadcrumb_bar.set_path(None, self.editor._vault_root)
+            self.note_loaded.emit()
             return
 
         if hasattr(self, "breadcrumb_bar"):
@@ -6637,6 +6658,7 @@ class EditorPanel(QWidget):
                     self.find_replace_bar.retrigger_search()
                 else:
                     self.editor.clear_search()
+                self.note_loaded.emit()
                 return
 
         # 2. Large-file uncached path (>= 500 KB): show non-intrusive loader and read in background
@@ -6675,6 +6697,7 @@ class EditorPanel(QWidget):
             mtime_ns=mtime_ns,
             size_bytes=size_bytes,
         )
+        self.note_loaded.emit()
 
     def set_vault_root(self, root_dir: Path) -> None:
         """Set vault root directory for resolving relative Markdown image paths and paste targets."""
