@@ -150,6 +150,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.code_block_format.setForeground(QColor(pal.md_code_fg))
         self.code_block_format.setBackground(QColor(pal.code_card_bg))
         self.table_pipe_format.setForeground(QColor(pal.accent))
+        self.source_table_format.setForeground(QColor(pal.text_editor))
+        self.source_table_pipe_format.setForeground(QColor(pal.md_syntax_marker))
         self.quote_format.setForeground(QColor(pal.md_blockquote_fg))
         self.quote_bar_format.setForeground(QColor(pal.accent))
         self.hr_format.setForeground(QColor(pal.md_hr))
@@ -208,6 +210,13 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.table_pipe_format = QTextCharFormat()
         self.table_pipe_format.setForeground(QColor("#0a84ff"))
         self.table_pipe_format.setFontWeight(QFont.Weight.Bold)
+
+        # Source-mode monospace table formats (aligned columns like Obsidian)
+        self.source_table_format = QTextCharFormat()
+        self.source_table_format.setFontFamilies(["monospace"])
+        self.source_table_format.setFontFixedPitch(True)
+        self.source_table_pipe_format = QTextCharFormat(self.source_table_format)
+        self.source_table_pipe_format.setForeground(QColor("#636366"))
 
         # Blockquote
         self.quote_format = QTextCharFormat()
@@ -656,11 +665,12 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             if mode == "active_table":
                 self.setCurrentBlockState(0)
                 if is_table_separator(text):
-                    self.setFormat(0, len(text), self.marker_format)
+                    self.setFormat(0, len(text), self.source_table_pipe_format)
                 else:
+                    self.setFormat(0, len(text), self.source_table_format)
                     self._apply_inline_rules(text, is_active=True, base_point_size=None, base_bold=False, base_color=None)
                     for m in re.finditer(r"\|", text):
-                        self.setFormat(m.start(), 1, self.table_pipe_format)
+                        self.setFormat(m.start(), 1, self.source_table_pipe_format)
                 return
 
             if mode in ("inactive_math", "inactive_mermaid", "inactive_code", "inactive_date", "inactive_video", "inactive_image"):

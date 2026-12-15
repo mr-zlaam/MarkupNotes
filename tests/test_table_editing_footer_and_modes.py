@@ -233,6 +233,31 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
 
         widget.deleteLater()
 
+    def test_source_mode_tables_use_monospace_and_auto_align(self) -> None:
+        widget = EditorPanel()
+        ed = widget.editor
+        ed.setPlainText("| Name | Role |\n| --- | --- |\n| Alice | Dev |\n")
+        ed.highlighter.refresh_regions()
+        ed.highlighter.rehighlight()
+
+        widget.set_view_mode("source")
+        b0 = ed.document().findBlockByNumber(0)
+        fmts = b0.layout().formats()
+        self.assertTrue(any(r.format.fontFixedPitch() for r in fmts))
+
+        # Editing a cell auto-aligns all rows to matching column widths
+        widget.set_view_mode("live")
+        tr = ed.highlighter.table_regions[0]
+        ed._active_table_cell = (tr.start_block, 1, 2, 1, 2, "Dev")
+        ed._ensure_table_cell_editor().setText("Principal")
+        ed._close_table_cell_editor(commit=True)
+
+        lines = ed.toPlainText().splitlines()
+        self.assertEqual(len(lines[0]), len(lines[1]))
+        self.assertEqual(len(lines[1]), len(lines[2]))
+
+        widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

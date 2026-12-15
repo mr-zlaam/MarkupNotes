@@ -519,5 +519,5 @@ def append_table_column(lines: List[str]) -> List[str]:
             cells.append("")
         cells.append("---" if is_table_separator(line) else "")
         updated.append("| " + " | ".join(cells) + " |")
-    return updated
+    return format_table_lines(updated)
 

@@ -172,6 +172,7 @@ from utils.table import (
     create_empty_table_row,
     find_next_cell_pos,
     find_prev_cell_pos,
+    format_table_lines,
     get_table_cell_at_pos,
     get_table_cell_geometry,
     get_table_column_widths,
@@ -3950,12 +3951,30 @@ class MarkdownEditor(QTextEdit):
                 block = self.document().findBlockByNumber(blk_num)
                 if block.isValid() and is_table_row(block.text()):
                     updated_line = update_table_cell_line(block.text(), col_idx, new_val, total_cols)
-                    c = QTextCursor(block)
-                    c.beginEditBlock()
-                    c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
-                    c.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
-                    c.insertText(updated_line)
-                    c.endEditBlock()
+                    tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
+                    if tr is not None:
+                        doc = self.document()
+                        b_start = doc.findBlockByNumber(tr.start_block)
+                        b_end = doc.findBlockByNumber(tr.end_block)
+                        if b_start.isValid() and b_end.isValid():
+                            lines = [
+                                updated_line if bn == blk_num else doc.findBlockByNumber(bn).text()
+                                for bn in range(tr.start_block, tr.end_block + 1)
+                            ]
+                            aligned = format_table_lines(lines)
+                            c = QTextCursor(b_start)
+                            c.beginEditBlock()
+                            c.setPosition(b_start.position())
+                            c.setPosition(b_end.position() + len(b_end.text()), QTextCursor.MoveMode.KeepAnchor)
+                            c.insertText("\n".join(aligned))
+                            c.endEditBlock()
+                    else:
+                        c = QTextCursor(block)
+                        c.beginEditBlock()
+                        c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+                        c.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+                        c.insertText(updated_line)
+                        c.endEditBlock()
                     self.highlighter.refresh_regions()
                     self.highlighter.rehighlight()
                     self._schedule_margin_update(full=True)
@@ -4075,14 +4094,20 @@ class MarkdownEditor(QTextEdit):
         tr = next((t for t in self.highlighter.table_regions if t.start_block == tr_start), None)
         if tr is None:
             return
-        last_blk = self.document().findBlockByNumber(tr.end_block)
-        if not last_blk.isValid():
-            return
         num_cols = max(1, len(tr.headers))
-        c = QTextCursor(last_blk)
+        doc = self.document()
+        b_start = doc.findBlockByNumber(tr.start_block)
+        b_end = doc.findBlockByNumber(tr.end_block)
+        if not (b_start.isValid() and b_end.isValid()):
+            return
+        lines = [doc.findBlockByNumber(bn).text() for bn in range(tr.start_block, tr.end_block + 1)]
+        lines.append(create_empty_table_row(num_cols))
+        aligned = format_table_lines(lines)
+        c = QTextCursor(b_start)
         c.beginEditBlock()
-        c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-        c.insertText("\n" + create_empty_table_row(num_cols))
+        c.setPosition(b_start.position())
+        c.setPosition(b_end.position() + len(b_end.text()), QTextCursor.MoveMode.KeepAnchor)
+        c.insertText("\n".join(aligned))
         c.endEditBlock()
         self.highlighter.refresh_regions()
         self.highlighter.rehighlight()
