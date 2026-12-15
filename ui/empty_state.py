@@ -90,16 +90,19 @@ class EmptyStateWidget(QWidget):
         outer.addStretch(2)
 
         center_col = QWidget(parent=self)
+        center_col.setObjectName("EmptyStateCenter")
         col_layout = QVBoxLayout(center_col)
         col_layout.setContentsMargins(0, 0, 0, 0)
         col_layout.setSpacing(18)
         col_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
         self.logo_label = QLabel(parent=center_col)
+        self.logo_label.setObjectName("EmptyStateLogo")
         self.logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         col_layout.addWidget(self.logo_label, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         pills_box = QWidget(parent=center_col)
+        pills_box.setObjectName("EmptyStatePills")
         pills_layout = QVBoxLayout(pills_box)
         pills_layout.setContentsMargins(0, 0, 0, 0)
         pills_layout.setSpacing(8)
@@ -167,6 +170,12 @@ class EmptyStateWidget(QWidget):
             QWidget#EmptyStateCanvas {{
                 background-color: {pal.bg_editor};
             }}
+            QWidget#EmptyStateCenter,
+            QWidget#EmptyStatePills,
+            QLabel#EmptyStateLogo {{
+                background-color: transparent;
+                border: none;
+            }}
             QPushButton#EmptyActionPill {{
                 background-color: {pill_bg};
                 border: 1px solid {pill_border};
@@ -176,11 +185,15 @@ class EmptyStateWidget(QWidget):
                 background-color: {pill_hover};
                 border-color: {pal.border_strong};
             }}
+            QPushButton#EmptyActionPill QLabel {{
+                background-color: transparent;
+                border: none;
+            }}
             QLabel#EmptyActionText {{
                 color: {pal.text_secondary};
                 font-size: 13px;
                 font-weight: 500;
-                background: transparent;
+                background-color: transparent;
             }}
             QLabel#EmptyActionKey {{
                 color: {pal.text_muted};
