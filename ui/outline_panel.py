@@ -55,11 +55,13 @@ class _OutlineItemDelegate(QStyledItemDelegate):
         # Active heading rounded pill or hover tint
         pill_rect = rect.adjusted(4.0, 1.0, -4.0, -1.0)
         if is_active:
-            bg = QColor(pal.accent)
-            bg.setAlpha(42 if pal.is_dark else 28)
+            bg = QColor(pal.bg_selected)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(bg))
-            painter.drawRoundedRect(pill_rect, 6.0, 6.0)
+            painter.drawRoundedRect(pill_rect, 5.0, 5.0)
+            accent_bar = QRectF(pill_rect.left() + 1.0, pill_rect.top() + 4.0, 2.0, max(4.0, pill_rect.height() - 8.0))
+            painter.setBrush(QBrush(QColor(pal.accent)))
+            painter.drawRoundedRect(accent_bar, 1.0, 1.0)
         elif is_hovered:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(QColor(pal.bg_hover)))
@@ -122,7 +124,7 @@ class OutlinePanel(QWidget):
         super().__init__(parent)
         self.setObjectName("OutlinePanel")
         self._is_sliding: bool = False
-        self.setMinimumWidth(240)
+        self.setMinimumWidth(0)
         self.setMaximumWidth(400)
 
         self._headings: List[HeadingEntry] = []
@@ -135,15 +137,13 @@ class OutlinePanel(QWidget):
         self._apply_styles()
 
     def minimumSizeHint(self) -> QSize:
-        hint = super().minimumSizeHint()
-        if getattr(self, "_is_sliding", False):
-            return QSize(0, hint.height())
-        return hint
+        """Allow zero-width collapse in QSplitter without snapping."""
+        return QSize(0, 0)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 12, 10, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(10, 6, 10, 10)
+        layout.setSpacing(6)
 
         # 1. Header bar
         header = QHBoxLayout()
@@ -250,6 +250,12 @@ class OutlinePanel(QWidget):
                 background-color: transparent;
                 border: none;
                 outline: none;
+            }}
+            QTreeWidget#OutlineTree::item:selected,
+            QTreeWidget#OutlineTree::item:hover,
+            QTreeWidget#OutlineTree::item:selected:active,
+            QTreeWidget#OutlineTree::item:selected:!active {{
+                background: transparent;
             }}
             QPushButton#IconButton {{
                 background: transparent;

@@ -467,6 +467,22 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
         p.end()
         widget.deleteLater()
 
+    def test_readable_line_length_centers_editor_when_enabled(self) -> None:
+        widget = EditorPanel()
+        widget.resize(1200, 600)
+        widget.show()
+        QApplication.processEvents()
+        ed = widget.editor
+        ed._horizontal_padding = 36
+        ed._readable_line_length = True
+        centered_pad = ed._compute_effective_horizontal_padding()
+        self.assertGreater(centered_pad, 36)
+
+        ed._readable_line_length = False
+        full_pad = ed._compute_effective_horizontal_padding()
+        self.assertEqual(full_pad, 36)
+        widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -279,6 +279,9 @@ class MarkdownEditor(QTextEdit):
         self.setAcceptRichText(False)
         self._tab_size: int = 2
         self._horizontal_padding: int = 36
+        self._readable_line_length: bool = True
+        self._max_readable_width: int = 760
+        self._last_applied_style_sig: Optional[Tuple[int, int, str]] = None
         self._font_size_pt: int = 12
         self._font_family: str = "Cantarell"
 
@@ -467,19 +470,36 @@ class MarkdownEditor(QTextEdit):
         self._schedule_margin_update(full=True)
         self.viewport().update()
 
-    def _refresh_editor_style(self) -> None:
-        """Ensure stylesheet preserves dynamic font size, family, and horizontal padding."""
+    def _compute_effective_horizontal_padding(self) -> int:
+        """Return left/right CSS padding, centering content at max readable width when enabled."""
+        base_pad = getattr(self, "_horizontal_padding", 36)
+        if not getattr(self, "_readable_line_length", True):
+            return base_pad
+        scale = getattr(self, "ui_scale", 1.0) or 1.0
+        max_w = int(round(getattr(self, "_max_readable_width", 760) * scale))
+        w = self.width()
+        if w <= 0:
+            return base_pad
+        return max(base_pad, (w - max_w) // 2)
+
+    def _refresh_editor_style(self, force: bool = False) -> None:
+        """Ensure stylesheet preserves dynamic font size/family and centers viewport via margins."""
         pt_size = getattr(self, "_font_size_pt", 12)
-        h_pad = getattr(self, "_horizontal_padding", 36)
+        h_pad = self._compute_effective_horizontal_padding()
         fam = getattr(self, "_font_family", "")
+        sig = (pt_size, h_pad, fam)
+        if not force and sig == getattr(self, "_last_applied_style_sig", None):
+            return
+        self._last_applied_style_sig = sig
         fam_rule = f'font-family: "{fam}";' if fam and fam != "System" else ""
         self.setStyleSheet(f"""
             QTextEdit#MarkdownEditor {{
                 font-size: {pt_size}pt;
                 {fam_rule}
-                padding: 6px {h_pad}px 24px {h_pad}px;
+                padding: 0px;
             }}
         """)
+        self.setViewportMargins(h_pad, 6, h_pad, 0)
 
     def set_font_size(self, size_pt: int) -> None:
         """Set the editor base font size in points and update stylesheet."""
@@ -1377,7 +1397,7 @@ class MarkdownEditor(QTextEdit):
         r_bot = self.cursorRect(QTextCursor(b_bot))
 
         scale = getattr(self, "ui_scale", 1.0)
-        avail_w = max(100.0, float(self.viewport().width() - 2 * self._horizontal_padding))
+        avail_w = max(100.0, float(self.viewport().width() - r_top.left() - round(16.0 * scale)))
         header_h = round(28.0 * scale)
         line_h = round(22.0 * scale)
         top_pad = round(8.0 * scale)
@@ -1471,7 +1491,7 @@ class MarkdownEditor(QTextEdit):
 
             inactive_video_blocks: dict[int, tuple[float, bool]] = {}
             if self.highlighter.video_regions:
-                avail_w = max(200.0, float(self.viewport().width() - 2 * self._horizontal_padding))
+                avail_w = max(200.0, float(self.viewport().width() - round(24.0 * scale)))
                 _, card_h = get_video_card_dimensions(avail_w, ui_scale=scale)
                 card_h_with_margin = card_h + round(12.0 * scale)
                 for vr in self.highlighter.video_regions:
@@ -1486,7 +1506,7 @@ class MarkdownEditor(QTextEdit):
 
             inactive_image_blocks: dict[int, tuple[float, bool]] = {}
             if self.highlighter.image_regions:
-                avail_w = max(200.0, float(self.viewport().width() - 2 * self._horizontal_padding))
+                avail_w = max(200.0, float(self.viewport().width() - round(24.0 * scale)))
                 for ir in self.highlighter.image_regions:
                     if not (ir.start_block <= active_bn <= ir.end_block):
                         pix = get_cached_image_pixmap(
@@ -2767,7 +2787,7 @@ class MarkdownEditor(QTextEdit):
             block_vp_top = float(top_doc_rect.top()) - scroll_y
             r_top = self.cursorRect(QTextCursor(b_top))
 
-            avail_w = max(200.0, float(vp_width - 2 * self._horizontal_padding))
+            avail_w = max(200.0, float(vp_width - r_top.left() - round(16.0 * scale)))
             card_w, card_h = get_video_card_dimensions(avail_w, ui_scale=scale)
             card_top = block_vp_top + round(6.0 * scale)
             card_rect = QRectF(float(r_top.left()), card_top, card_w, card_h)
@@ -2816,7 +2836,7 @@ class MarkdownEditor(QTextEdit):
             block_vp_top = float(top_doc_rect.top()) - scroll_y
             r_top = self.cursorRect(QTextCursor(b_img))
 
-            avail_w = max(200.0, float(vp_width - 2 * self._horizontal_padding))
+            avail_w = max(200.0, float(vp_width - r_top.left() - round(16.0 * scale)))
             pix = get_cached_image_pixmap(
                 ir.raw_src,
                 note_dir=self._note_dir,
@@ -3538,7 +3558,7 @@ class MarkdownEditor(QTextEdit):
         if self._image_resize_drag is not None:
             bn, start_x, start_w, _ = self._image_resize_drag
             scale = getattr(self, "ui_scale", 1.0) or 1.0
-            avail_w = max(200.0, float(self.viewport().width() - 2 * self._horizontal_padding))
+            avail_w = max(200.0, float(self.viewport().width() - round(24.0 * scale)))
             max_logical_w = max(80.0, avail_w / scale)
             live_w = max(80.0, min(max_logical_w, start_w + (pos.x() - start_x) / scale))
             self._image_resize_drag = (bn, start_x, start_w, live_w)
@@ -4781,8 +4801,9 @@ class MarkdownEditor(QTextEdit):
             self.blockSignals(prev_blocked)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
-        """Update bottom overscroll margin and recalibrate card heights when editor width changes."""
+        """Update centered padding, bottom overscroll margin, and card heights when editor width changes."""
         super().resizeEvent(event)
+        self._refresh_editor_style()
         self._headings_dirty = True
         self._update_bottom_overscroll_margin()
         self._sync_viewport_overlays()
@@ -5746,8 +5767,11 @@ class EditorPanel(QWidget):
 
         # Top header bar (Folder/meta info, word count, action icons) placed above tabs
         header_container = QWidget(parent=self)
+        header_container.setObjectName("EditorTopBar")
+        header_container.setFixedHeight(34)
+        self._header_container = header_container
         header = QHBoxLayout(header_container)
-        header.setContentsMargins(16, 6, 16, 4)
+        header.setContentsMargins(14, 4, 14, 4)
         header.setSpacing(6)
 
         # Button to expand notes list when collapsed
@@ -5843,7 +5867,7 @@ class EditorPanel(QWidget):
 
         body_container = QWidget(parent=self)
         layout = QVBoxLayout(body_container)
-        layout.setContentsMargins(16, 4, 16, 0)
+        layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(6)
         outer_layout.addWidget(body_container, stretch=1)
 
@@ -5953,9 +5977,9 @@ class EditorPanel(QWidget):
         # Right-bottom Obsidian-style footer: word/char count + Live / Source / Read mode switcher
         self.editor_footer = QWidget(parent=self)
         self.editor_footer.setObjectName("EditorFooter")
-        self.editor_footer.setFixedHeight(28)
+        self.editor_footer.setFixedHeight(26)
         footer_layout = QHBoxLayout(self.editor_footer)
-        footer_layout.setContentsMargins(16, 2, 16, 4)
+        footer_layout.setContentsMargins(14, 2, 14, 2)
         footer_layout.setSpacing(10)
         footer_layout.addStretch()
 
@@ -6805,8 +6829,9 @@ class EditorPanel(QWidget):
                 background-color: {pal.bg_hover};
             }}
             QPushButton#EditorModeBtn:checked {{
-                background-color: {pal.accent};
-                color: #ffffff;
+                background-color: {pal.bg_selected};
+                color: {pal.text_primary};
+                border: 1px solid {pal.border_default};
                 font-weight: 600;
             }}
         """)
@@ -6886,7 +6911,8 @@ class EditorPanel(QWidget):
             )
             h_pad = getattr(config.editor, "horizontal_padding", 36)
             scaled_h_pad = max(8, int(round(h_pad * ui_scale)))
-            typo_sig = (scaled_font_size, eff_family, scaled_h_pad, ui_scale, pal.name)
+            readable_line = bool(getattr(config.editor, "readable_line_length", True))
+            typo_sig = (scaled_font_size, eff_family, scaled_h_pad, readable_line, ui_scale, pal.name)
             typo_changed = typo_sig != getattr(self, "_last_typo_sig", None)
 
             if typo_changed:
@@ -6922,8 +6948,9 @@ class EditorPanel(QWidget):
                     }}
                 """)
                 self.editor._horizontal_padding = scaled_h_pad
-                self.editor._refresh_editor_style()
-                self.editor.sticky_scroll.set_horizontal_padding(scaled_h_pad)
+                self.editor._readable_line_length = readable_line
+                self.editor._refresh_editor_style(force=True)
+                self.editor.sticky_scroll.set_horizontal_padding(max(4, int(round(4 * ui_scale))))
                 self.editor._update_bottom_overscroll_margin()
                 needs_rehighlight = True
                 needs_cache_clear = True
@@ -6952,7 +6979,11 @@ class EditorPanel(QWidget):
         if chrome_sig != getattr(self, "_last_chrome_sig", None):
             self._last_chrome_sig = chrome_sig
             scaled_meta_pt = max(8, int(round(11 * ui_scale)))
-            self.meta_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px;")
+            self.meta_label.setStyleSheet(f"color: {pal.text_dim}; font-size: {scaled_meta_pt}px; background: transparent;")
+            if hasattr(self, "_header_container"):
+                self._header_container.setStyleSheet(
+                    f"QWidget#EditorTopBar {{ background-color: {pal.bg_tab_bar}; border-bottom: 1px solid {pal.border_subtle}; }}"
+                )
             self._apply_footer_styles()
             if hasattr(self, "tab_bar"):
                 self.tab_bar._apply_styles()

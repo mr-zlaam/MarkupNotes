@@ -677,6 +677,17 @@ class ModernSettingsDialog(QDialog):
         layout.addWidget(r_sticky)
         self.setting_rows.append(r_sticky)
 
+        # 7. Readable Line Length
+        readable_toggle = ToggleSwitch(checked=getattr(cfg.editor, "readable_line_length", True))
+        readable_toggle.toggled.connect(self._on_readable_line_length_toggled)
+        r_readable = SettingRow(
+            "Readable Line Length",
+            "Center editor text at a comfortable reading width with balanced side margins",
+            readable_toggle,
+        )
+        layout.addWidget(r_readable)
+        self.setting_rows.append(r_readable)
+
         # 5. Tab Width
         tab_combo = ModernComboBox()
         tab_combo.addItems(["2 Spaces", "4 Spaces"])
@@ -864,6 +875,10 @@ class ModernSettingsDialog(QDialog):
 
     def _on_sticky_scroll_toggled(self, checked: bool) -> None:
         self.config_manager.update_editor(sticky_scroll=checked)
+        self.settings_updated.emit()
+
+    def _on_readable_line_length_toggled(self, checked: bool) -> None:
+        self.config_manager.update_editor(readable_line_length=checked)
         self.settings_updated.emit()
 
     def _on_tab_size_changed(self, size: int) -> None:

@@ -255,7 +255,7 @@ class BackupPanel(QWidget):
 
         self.setObjectName("BackupPanel")
         self._is_sliding: bool = False
-        self.setMinimumWidth(280)
+        self.setMinimumWidth(0)
         self.setMaximumWidth(400)
 
         self._init_ui()
@@ -267,11 +267,8 @@ class BackupPanel(QWidget):
         self.refresh_status()
 
     def minimumSizeHint(self) -> QSize:
-        """Allow zero-width collapse during slide animation without QSplitter snapping."""
-        hint = super().minimumSizeHint()
-        if getattr(self, "_is_sliding", False):
-            return QSize(0, hint.height())
-        return hint
+        """Allow zero-width collapse in QSplitter without snapping."""
+        return QSize(0, 0)
 
     def _apply_styles(self) -> None:
         pal = get_active_palette()

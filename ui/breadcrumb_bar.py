@@ -20,14 +20,14 @@ class BreadcrumbBar(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent=parent)
         self.setObjectName("BreadcrumbBar")
-        self.setFixedHeight(26)
+        self.setFixedHeight(24)
 
         self._note_path: Optional[Path] = None
         self._root_dir: Optional[Path] = None
         self._enabled_by_setting: bool = True
 
         self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(16, 0, 16, 0)
+        self._layout.setContentsMargins(12, 0, 12, 0)
         self._layout.setSpacing(2)
 
         self.refresh_theme()

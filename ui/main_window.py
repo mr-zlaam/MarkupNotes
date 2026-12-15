@@ -1926,69 +1926,32 @@ class MainWindow(QMainWindow):
         total_w = sum(sizes)
         if pane_index == 3:
             folders_w, notes_w = sizes[0], sizes[1]
-            h = max(100, self.splitter.height())
-            if hasattr(self, "_drawer_overlay") and self._drawer_overlay is not None:
-                self._drawer_overlay.hide()
-                self._drawer_overlay.deleteLater()
-                self._drawer_overlay = None
-
-            def _apply_splitter_atomic(sizes_list: List[int]) -> None:
-                self.editor.setUpdatesEnabled(False)
-                try:
-                    self.splitter.setSizes(sizes_list)
-                    ed = self.editor.editor
-                    if ed._margin_timer.isActive():
-                        ed._margin_timer.stop()
-                    ed._update_block_margins()
-                    ed._sync_viewport_overlays()
-                finally:
-                    self.editor.setUpdatesEnabled(True)
-
-            if target_w > 0:
-                self.right_sidebar.setMinimumWidth(0)
-                snap = QPixmap()
-                drawer_w = target_w
-                start_x = total_w
-                end_x = total_w - target_w
-            else:
-                snap = self.right_sidebar.grab()
-                drawer_w = max(1, start_w)
-                start_x = total_w - drawer_w
-                end_x = total_w
-                self.right_sidebar.setMinimumWidth(0)
-                _apply_splitter_atomic([folders_w, notes_w, max(200, total_w - folders_w - notes_w), 0])
-
-            overlay = _DrawerSlideOverlay(snap, parent=self.splitter)
-            overlay.setGeometry(start_x, 0, drawer_w, h)
-            overlay.show()
-            overlay.raise_()
-            self._drawer_overlay = overlay
+            self.right_sidebar.setMinimumWidth(0)
 
             anim = QVariantAnimation(self)
-            anim.setDuration(180)
-            anim.setStartValue(start_x)
-            anim.setEndValue(end_x)
-            anim.setEasingCurve(QEasingCurve.Type.OutQuart)
-            anim.valueChanged.connect(lambda val: overlay.move(int(val), 0))
+            anim.setDuration(220)
+            anim.setStartValue(start_w)
+            anim.setEndValue(target_w)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
-            def _on_backup_finish() -> None:
+            def _on_right_step(val: object) -> None:
+                curr_w = int(val)
+                editor_w = max(100, total_w - folders_w - notes_w - curr_w)
+                self.splitter.setSizes([folders_w, notes_w, editor_w, curr_w])
+
+            def _on_right_finish() -> None:
                 self._active_pane_anim = None
-                if getattr(self, "_drawer_overlay", None) is overlay:
-                    self._drawer_overlay = None
-                overlay.hide()
-                overlay.deleteLater()
+                editor_w = max(100, total_w - folders_w - notes_w - target_w)
+                self.splitter.setSizes([folders_w, notes_w, editor_w, target_w])
                 if target_w > 0:
-                    editor_w = max(200, total_w - folders_w - notes_w - target_w)
-                    _apply_splitter_atomic([folders_w, notes_w, editor_w, target_w])
                     if self.right_sidebar.currentWidget() is self.backup_panel:
-                        self.right_sidebar.setMinimumWidth(280)
                         self.backup_panel.refresh_status()
                     else:
-                        self.right_sidebar.setMinimumWidth(240)
                         self._refresh_outline_panel()
                 self._update_panel_buttons()
 
-            anim.finished.connect(_on_backup_finish)
+            anim.valueChanged.connect(_on_right_step)
+            anim.finished.connect(_on_right_finish)
             self._active_pane_anim = anim
             anim.start()
             return
@@ -2080,7 +2043,6 @@ class MainWindow(QMainWindow):
         if backup_w > 20:
             if self.right_sidebar.currentWidget() is not self.backup_panel:
                 self.right_sidebar.setCurrentWidget(self.backup_panel)
-                self.right_sidebar.setMinimumWidth(280)
                 self.backup_panel.refresh_status()
             else:
                 self._animate_splitter_pane(pane_index=3, target_w=0)
@@ -2098,7 +2060,6 @@ class MainWindow(QMainWindow):
         if right_w > 20:
             if self.right_sidebar.currentWidget() is not self.outline_panel:
                 self.right_sidebar.setCurrentWidget(self.outline_panel)
-                self.right_sidebar.setMinimumWidth(240)
                 self._refresh_outline_panel()
             else:
                 self._animate_splitter_pane(pane_index=3, target_w=0)
