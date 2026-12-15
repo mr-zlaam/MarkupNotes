@@ -90,6 +90,34 @@ class TestEmptyState(unittest.TestCase):
             finally:
                 win2.close()
 
+    def test_reopen_with_restored_tabs_loads_active_tab_out_of_empty_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "notes"
+            sub = root / "Reminders"
+            sub.mkdir(parents=True)
+            note_a = sub / "Reminder Notes.md"
+            note_b = root / "What What.md"
+            note_a.write_text("# Reminder Notes\n\nBuy milk", encoding="utf-8")
+            note_b.write_text("# What What\n\nHello", encoding="utf-8")
+
+            cfg_file = Path(tmp) / "settings.json"
+            mgr1 = ConfigManager(config_file=cfg_file)
+            mgr1.update_session(
+                last_folder="OtherFolder",
+                last_note="Reminders/Reminder Notes.md",
+                open_tabs=["Reminders/Reminder Notes.md", "What What.md"],
+            )
+
+            mgr2 = ConfigManager(config_file=cfg_file)
+            win = MainWindow(storage_manager=StorageManager(root_dir=root), config_manager=mgr2)
+            try:
+                self.assertEqual(win.editor.tab_bar.count(), 2)
+                self.assertIsNotNone(win._current_note)
+                self.assertEqual(win._current_note.path, note_a.resolve())
+                self.assertIs(win.editor._content_stack.currentWidget(), win.editor._body_container)
+            finally:
+                win.close()
+
 
 if __name__ == "__main__":
     unittest.main()

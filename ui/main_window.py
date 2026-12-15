@@ -1044,10 +1044,11 @@ class MainWindow(QMainWindow):
 
                 cand_note = self._resolve_workspace_path(sess.last_note, expect_dir=False)
                 if cand_note is not None:
-                    if restored_folder is None or cand_note.parent == restored_folder:
-                        restored_note = cand_note
-                        restored_cursor = max(0, sess.last_cursor_pos)
-                        restored_scroll = max(0, sess.last_scroll_y)
+                    restored_note = cand_note
+                    restored_cursor = max(0, sess.last_cursor_pos)
+                    restored_scroll = max(0, sess.last_scroll_y)
+                    if cand_note.parent != self.storage.root_dir.resolve():
+                        restored_folder = cand_note.parent
 
             self._current_folder = restored_folder
             self._sync_explorer_sidebar()
@@ -1083,13 +1084,16 @@ class MainWindow(QMainWindow):
                 preserve_path=str(restored_note) if restored_note is not None else None,
                 emit_selection=should_emit_initial,
             )
-            if restored_note is None:
-                if self.editor.tab_bar.count() > 0:
-                    first_tab = self.editor.tab_bar.all_paths()[0]
-                    self._on_tab_activated(first_tab)
-                else:
-                    self.explorer_sidebar.select_note_by_path(None, emit_signal=False)
-                    self.editor.load_note(None)
+            if (
+                not defer_large_startup_note
+                and self._current_note is None
+                and self.editor.tab_bar.count() > 0
+            ):
+                active_tab = self.editor.tab_bar.current_path() or self.editor.tab_bar.all_paths()[0]
+                self._on_tab_activated(active_tab)
+            elif self._current_note is None and self.editor.tab_bar.count() == 0:
+                self.explorer_sidebar.select_note_by_path(None, emit_signal=False)
+                self.editor.load_note(None)
 
             if defer_large_startup_note and restored_note is not None:
                 deferred_note = next(
