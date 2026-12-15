@@ -14,6 +14,8 @@ from PyQt6.QtGui import (
     QFontMetricsF,
     QPainter,
     QPen,
+    QSyntaxHighlighter,
+    QTextCharFormat,
     QTextDocument,
 )
 
@@ -424,3 +426,21 @@ def render_code_card(
         painter.drawRoundedRect(thumb_rect, 2.5 * ui_scale, 2.5 * ui_scale)
 
     painter.restore()
+
+
+class CodeCardSyntaxHighlighter(QSyntaxHighlighter):
+    """Lightweight syntax highlighter for the inline code card editor using tokenize_code_line."""
+
+    def __init__(self, parent: QTextDocument, language: str = "") -> None:
+        super().__init__(parent)
+        self.language = language
+
+    def highlightBlock(self, text: str) -> None:
+        pos = 0
+        for val, col in tokenize_code_line(text, self.language):
+            length = len(val)
+            if length > 0:
+                fmt = QTextCharFormat()
+                fmt.setForeground(col)
+                self.setFormat(pos, length, fmt)
+                pos += length

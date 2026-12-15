@@ -61,6 +61,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QPlainTextEdit,
     QPushButton,
     QTextEdit,
     QToolTip,
@@ -135,6 +136,7 @@ from utils.icons import (
     create_sidebar_toggle_icon,
 )
 from utils.code_engine import (
+    CodeCardSyntaxHighlighter,
     CodeRegion,
     get_code_content_width,
     get_code_copy_button_rect,
@@ -396,6 +398,9 @@ class MarkdownEditor(QTextEdit):
         self._hovered_table_block: Optional[int] = None
         self._hovered_table_action: Optional[tuple[int, str]] = None
         self._table_action_rects: dict[tuple[int, str], QRectF] = {}
+        self._code_block_editor: Optional[QPlainTextEdit] = None
+        self._active_code_block: Optional[tuple[int, int, str]] = None  # (cr_start, cr_end, orig_code)
+        self._committing_code_block: bool = False
 
         # Floating text format bubble toolbar (Notion-style inline formatting)
         self.format_toolbar = SelectionFormatToolbar(self)
@@ -1358,7 +1363,7 @@ class MarkdownEditor(QTextEdit):
         r_bot = self.cursorRect(QTextCursor(b_bot))
 
         scale = getattr(self, "ui_scale", 1.0)
-        avail_w = max(100.0, float(self.viewport().width() - r_top.left() - 28.0))
+        avail_w = max(100.0, float(self.viewport().width() - 2 * self._horizontal_padding))
         header_h = round(28.0 * scale)
         line_h = round(22.0 * scale)
         top_pad = round(8.0 * scale)
@@ -1731,6 +1736,7 @@ class MarkdownEditor(QTextEdit):
     def undo(self) -> None:
         """Restore the previous plain-text state and exact cursor/selection without layout pollution."""
         self._close_table_cell_editor(commit=True)
+        self._close_code_block_editor(commit=True)
         pre_text = self.undo_manager.current_text
         step = self.undo_manager.undo()
         if step is not None:
@@ -1739,6 +1745,7 @@ class MarkdownEditor(QTextEdit):
     def redo(self) -> None:
         """Re-apply the next undone plain-text state and exact cursor/selection."""
         self._close_table_cell_editor(commit=True)
+        self._close_code_block_editor(commit=True)
         pre_text = self.undo_manager.current_text
         step = self.undo_manager.redo()
         if step is not None:
@@ -2536,11 +2543,8 @@ class MarkdownEditor(QTextEdit):
                     painter.drawRoundedRect(mmd_rect, 6.0, 6.0)
                     painter.restore()
 
-        # 4. Render Inactive Code Cards (```lang ... ```)
+        # 4. Render Code Cards (always rendered in live and read modes)
         for cr in self.highlighter.code_regions:
-            if cr.start_block <= active_bn <= cr.end_block:
-                continue
-
             card_rect = self._get_code_card_rect(cr)
             if card_rect is None:
                 continue
@@ -3666,35 +3670,27 @@ class MarkdownEditor(QTextEdit):
             # 1. Click on Code Card Copy button
             scale = getattr(self, "ui_scale", 1.0)
             for cr in self.highlighter.code_regions:
-                if not (cr.start_block <= active_bn <= cr.end_block):
-                    card_rect = self._get_code_card_rect(cr)
-                    if card_rect is not None and card_rect.contains(pos):
-                        btn_rect = get_code_copy_button_rect(card_rect, ui_scale=scale)
-                        if btn_rect.contains(pos):
-                            code_text = "\n".join(cr.lines)
-                            QApplication.clipboard().setText(code_text)
-                            self._copied_code_block = cr.start_block
-                            self._copied_timer.start(2000)
-                            self.viewport().update()
-                            return
+                card_rect = self._get_code_card_rect(cr)
+                if card_rect is not None and card_rect.contains(pos):
+                    btn_rect = get_code_copy_button_rect(card_rect, ui_scale=scale)
+                    if btn_rect.contains(pos):
+                        code_text = "\n".join(cr.lines)
+                        QApplication.clipboard().setText(code_text)
+                        self._copied_code_block = cr.start_block
+                        self._copied_timer.start(2000)
+                        self.viewport().update()
+                        return
 
-            # 2. Click on Code Card Edit button
-            for cr in self.highlighter.code_regions:
-                if not (cr.start_block <= active_bn <= cr.end_block):
+            # 2. Click on Code Card Edit button or body (in Live Preview)
+            if getattr(self, "view_mode", "live") == "live":
+                for cr in self.highlighter.code_regions:
                     card_rect = self._get_code_card_rect(cr)
                     if card_rect is not None and card_rect.contains(pos):
                         edit_btn = get_code_edit_button_rect(card_rect, ui_scale=scale)
-                        if edit_btn.contains(pos):
-                            target_block = self.document().findBlockByNumber(cr.start_block + 1)
-                            if not target_block.isValid():
-                                target_block = self.document().findBlockByNumber(cr.start_block)
-                            if target_block.isValid():
-                                c = QTextCursor(target_block)
-                                c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-                                self.setTextCursor(c)
-                                self.ensureCursorVisible()
-                                self.viewport().update()
-                                return
+                        header_h = round(28.0 * scale)
+                        if edit_btn.contains(pos) or pos.y() >= (card_rect.top() + header_h):
+                            self._open_code_block_editor(cr, card_rect, click_pos=pos)
+                            return
 
             # 3. Click on Code Card Scrollbar
             for cr in self.highlighter.code_regions:
@@ -3833,10 +3829,20 @@ class MarkdownEditor(QTextEdit):
                             )
                         return
 
+            # Code blocks in Live Preview: edit directly inside the card without breaking ``` fences
+            if view_mode == "live":
+                for cr in self.highlighter.code_regions:
+                    card_rect = self._get_code_card_rect(cr)
+                    if card_rect is not None and card_rect.contains(pos):
+                        self._open_code_block_editor(cr, card_rect, click_pos=pos)
+                        return
+
             reg = self._region_at_pos(pos)
             if reg is not None:
                 s_blk, _, _ = reg
-                if any(tr.start_block == s_blk for tr in self.highlighter.table_regions):
+                if any(tr.start_block == s_blk for tr in self.highlighter.table_regions) or any(
+                    cr.start_block == s_blk for cr in self.highlighter.code_regions
+                ):
                     return
                 target_block = self.document().findBlockByNumber(s_blk + 1)
                 if not target_block.isValid():
@@ -3858,6 +3864,7 @@ class MarkdownEditor(QTextEdit):
         if self.view_mode == mode:
             return
         self._close_table_cell_editor(commit=True)
+        self._close_code_block_editor(commit=True)
         self.view_mode = mode
         if hasattr(self, "highlighter"):
             self.highlighter.view_mode = mode
@@ -4155,7 +4162,152 @@ class MarkdownEditor(QTextEdit):
                     return True
             elif etype == QEvent.Type.FocusOut:
                 self._close_table_cell_editor(commit=True)
+
+        code_edit = getattr(self, "_code_block_editor", None)
+        if code_edit is not None and obj is code_edit:
+            etype = event.type()
+            if etype == QEvent.Type.KeyPress:
+                key_ev = event  # type: ignore[assignment]
+                key = key_ev.key()
+                if key == Qt.Key.Key_Tab:
+                    code_edit.insertPlainText(" " * getattr(self, "_tab_size", 4))
+                    return True
+                if key == Qt.Key.Key_Escape:
+                    self._close_code_block_editor(commit=True, refocus_editor=True)
+                    return True
+            elif etype == QEvent.Type.FocusOut:
+                self._close_code_block_editor(commit=True)
         return super().eventFilter(obj, event)
+
+    def _ensure_code_block_editor(self) -> QPlainTextEdit:
+        """Lazily construct the seamless inline code block editor overlay."""
+        if self._code_block_editor is None:
+            edit = QPlainTextEdit(parent=self.viewport())
+            edit.setObjectName("InlineCodeBlockEditor")
+            edit.setFrameShape(QPlainTextEdit.Shape.NoFrame)
+            edit.setViewportMargins(0, 0, 0, 0)
+            edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+            edit.document().setDocumentMargin(0.0)
+            edit.installEventFilter(self)
+            edit.setVisible(False)
+            self._code_block_highlighter = CodeCardSyntaxHighlighter(edit.document())
+            self._code_block_editor = edit
+        return self._code_block_editor
+
+    def _open_code_block_editor(
+        self,
+        cr: CodeRegion,
+        card_rect: QRectF,
+        click_pos: Optional[QPointF] = None,
+    ) -> None:
+        """Open a borderless, monospace, syntax-highlighted inline editor inside the code card."""
+        self._close_table_cell_editor(commit=True)
+        self._close_code_block_editor(commit=True)
+
+        pal = get_active_palette()
+        scale = getattr(self, "ui_scale", 1.0) or 1.0
+        header_h = round(28.0 * scale)
+        top_pad = round(8.0 * scale)
+        code_px = max(9, int(round(13 * scale)))
+
+        code_font = QFont("DejaVu Sans Mono", -1)
+        code_font.setFixedPitch(True)
+        code_font.setPixelSize(code_px)
+
+        gutter_w = 0.0
+        if self.code_line_numbers:
+            gutter_w = get_code_gutter_width(cr, QFontMetricsF(code_font), ui_scale=scale)
+            left_pad = gutter_w + round(12.0 * scale)
+        else:
+            left_pad = round(16.0 * scale)
+
+        body_rect = QRectF(
+            card_rect.left() + left_pad,
+            card_rect.top() + header_h + top_pad,
+            max(60.0, card_rect.width() - left_pad - round(10.0 * scale)),
+            max(28.0, card_rect.height() - header_h - top_pad - round(8.0 * scale)),
+        )
+
+        raw_code = "\n".join(cr.lines)
+        edit = self._ensure_code_block_editor()
+        edit.setFont(code_font)
+        edit.document().setDefaultFont(code_font)
+        edit.setStyleSheet(f"""
+            QPlainTextEdit#InlineCodeBlockEditor {{
+                background-color: {pal.code_card_bg};
+                color: {pal.text_primary};
+                font-family: "DejaVu Sans Mono", monospace;
+                font-size: {code_px}px;
+                border: none;
+                padding: 0px;
+                margin: 0px;
+                selection-background-color: {pal.selection_bg};
+            }}
+        """)
+        if hasattr(self, "_code_block_highlighter"):
+            self._code_block_highlighter.language = cr.language
+        edit.setPlainText(raw_code)
+
+        # Match exact 22px * scale line height of render_code_card()
+        line_h = float(round(22.0 * scale))
+        bf = QTextBlockFormat()
+        bf.setLineHeight(line_h, QTextBlockFormat.LineHeightTypes.FixedHeight.value)
+        c_all = edit.textCursor()
+        c_all.select(QTextCursor.SelectionType.Document)
+        c_all.mergeBlockFormat(bf)
+
+        edit.setGeometry(body_rect.toRect())
+        if click_pos is not None:
+            local_pt = edit.viewport().mapFrom(self.viewport(), click_pos.toPoint())
+            edit.setTextCursor(edit.cursorForPosition(local_pt))
+        else:
+            cur = edit.textCursor()
+            cur.movePosition(QTextCursor.MoveOperation.End)
+            edit.setTextCursor(cur)
+
+        self._active_code_block = (cr.start_block, cr.end_block, raw_code)
+        edit.show()
+        edit.raise_()
+        edit.setFocus(Qt.FocusReason.MouseFocusReason)
+
+    def _close_code_block_editor(self, commit: bool = True, refocus_editor: bool = False) -> None:
+        """Commit (if modified) and hide the inline code block editor, keeping fences intact."""
+        if getattr(self, "_committing_code_block", False):
+            return
+        edit = getattr(self, "_code_block_editor", None)
+        state = getattr(self, "_active_code_block", None)
+        if edit is None or state is None:
+            return
+
+        self._committing_code_block = True
+        try:
+            cr_start, cr_end, orig_code = state
+            new_code = edit.toPlainText()
+            self._active_code_block = None
+            edit.hide()
+
+            if commit and new_code != orig_code:
+                doc = self.document()
+                b_open = doc.findBlockByNumber(cr_start)
+                b_close = doc.findBlockByNumber(cr_end)
+                if b_open.isValid() and b_close.isValid():
+                    open_end = b_open.position() + len(b_open.text())
+                    close_start = b_close.position()
+                    c = QTextCursor(b_open)
+                    c.beginEditBlock()
+                    c.setPosition(open_end)
+                    c.setPosition(close_start, QTextCursor.MoveMode.KeepAnchor)
+                    c.insertText(f"\n{new_code}\n" if new_code else "\n")
+                    c.endEditBlock()
+                    self.highlighter.refresh_regions()
+                    self.highlighter.rehighlight()
+                    self._schedule_margin_update(full=True)
+
+            if refocus_editor:
+                self.setFocus()
+            self.viewport().update()
+        finally:
+            self._committing_code_block = False
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         """Finish any active image resize, scrollbar dragging, or touch scrolling."""
@@ -4213,6 +4365,7 @@ class MarkdownEditor(QTextEdit):
 
     def _on_vertical_scroll_changed(self, _value: int) -> None:
         self._close_table_cell_editor(commit=True)
+        self._close_code_block_editor(commit=True)
         self._sync_viewport_overlays()
 
     def _sync_viewport_overlays(self) -> None:
@@ -4869,6 +5022,25 @@ class MarkdownEditor(QTextEdit):
                 if at_line_after or at_end_of_table:
                     b_start = self.document().findBlockByNumber(tr.start_block)
                     b_end = self.document().findBlockByNumber(tr.end_block)
+                    if b_start.isValid() and b_end.isValid():
+                        del_start = b_start.position()
+                        del_end = block.position() if at_line_after else (b_end.position() + len(b_end.text()))
+                        cursor.beginEditBlock()
+                        cursor.setPosition(del_start)
+                        cursor.setPosition(del_end, QTextCursor.MoveMode.KeepAnchor)
+                        cursor.removeSelectedText()
+                        cursor.endEditBlock()
+                        self.setTextCursor(cursor)
+                        self.ensureCursorVisible()
+                        self.viewport().update()
+                        return
+
+            for cr in self.highlighter.code_regions:
+                at_line_after = cur_bn == cr.end_block + 1 and pos_in_block == 0
+                at_end_of_code = cur_bn == cr.end_block and pos_in_block == len(line_text)
+                if at_line_after or at_end_of_code:
+                    b_start = self.document().findBlockByNumber(cr.start_block)
+                    b_end = self.document().findBlockByNumber(cr.end_block)
                     if b_start.isValid() and b_end.isValid():
                         del_start = b_start.position()
                         del_end = block.position() if at_line_after else (b_end.position() + len(b_end.text()))
@@ -6012,6 +6184,7 @@ class EditorPanel(QWidget):
         self._pending_load_note = None
         self._loading_overlay.hide()
         self.editor._close_table_cell_editor(commit=False)
+        self.editor._close_code_block_editor(commit=False)
         self.editor.setReadOnly(self.editor.view_mode == "read")
         self.meta_label.setText("Could not load note")
 
@@ -6057,6 +6230,7 @@ class EditorPanel(QWidget):
         self._is_loading_note = False
         self._loading_overlay.hide()
         self.editor._close_table_cell_editor(commit=False)
+        self.editor._close_code_block_editor(commit=False)
         self.editor.setReadOnly(self.editor.view_mode == "read")
         self._save_timer.stop()
         self._word_count_timer.stop()

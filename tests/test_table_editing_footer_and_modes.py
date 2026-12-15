@@ -258,6 +258,59 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
 
         widget.deleteLater()
 
+    def test_code_block_inline_editor_keeps_fences_and_supports_backspace_undo(self) -> None:
+        widget = EditorPanel()
+        widget.resize(700, 420)
+        widget.show()
+        ed = widget.editor
+        ed.setPlainText("Intro\n```python\nx = 1\n```\nAfter")
+        ed.highlighter.refresh_regions()
+        ed.highlighter.rehighlight()
+        QApplication.processEvents()
+
+        self.assertEqual(len(ed.highlighter.code_regions), 1)
+        cr = ed.highlighter.code_regions[0]
+        card_rect = ed._get_code_card_rect(cr)
+        self.assertIsNotNone(card_rect)
+        assert card_rect is not None
+
+        # Clicking code card body in Live Preview opens inline code editor without breaking card
+        click_body = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            QPointF(card_rect.center().x(), card_rect.bottom() - 10.0),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        ed.mousePressEvent(click_body)
+        self.assertIsNotNone(ed._code_block_editor)
+        assert ed._code_block_editor is not None
+        self.assertTrue(ed._code_block_editor.isVisible())
+        self.assertEqual(ed._code_block_editor.toPlainText(), "x = 1")
+        self.assertEqual(ed.highlighter._block_modes[cr.start_block][0], "inactive_code")
+
+        ed._code_block_editor.setPlainText("x = 42\ny = 99")
+        ed._close_code_block_editor(commit=True)
+        self.assertIn("```python\nx = 42\ny = 99\n```", ed.toPlainText())
+        self.assertEqual(len(ed.highlighter.code_regions), 1)
+
+        # Backspace at column 0 after code block deletes the whole code block; undo restores it
+        cr_after = ed.highlighter.code_regions[0]
+        after_blk = ed.document().findBlockByNumber(cr_after.end_block + 1)
+        cur = QTextCursor(after_blk)
+        cur.setPosition(after_blk.position())
+        ed.setTextCursor(cur)
+
+        bs = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier)
+        ed.keyPressEvent(bs)
+        self.assertNotIn("```python", ed.toPlainText())
+        self.assertIn("After", ed.toPlainText())
+
+        ed.undo()
+        self.assertIn("```python\nx = 42\ny = 99\n```", ed.toPlainText())
+
+        widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

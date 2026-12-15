@@ -441,9 +441,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         fence_pt = max(10, int(round(16 * scale)))
         body_pt = max(8, int(round(14 * scale)))
         for cr in self.code_regions:
-            active_in_code = force_active or (
-                not force_inactive and (cr.start_block <= self.active_block_number <= cr.end_block)
-            )
+            active_in_code = force_active
             if active_in_code:
                 for b in range(cr.start_block, cr.end_block + 1):
                     new_modes[b] = ("active_code", body_pt)
