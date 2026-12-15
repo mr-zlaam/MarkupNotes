@@ -390,13 +390,14 @@ class EditorTabBar(QWidget):
                 height: 36px;
             }}
             QTabBar#EditorTabBar QToolButton {{
-                background-color: {pal.bg_card};
+                background-color: {pal.bg_tab_bar};
                 border: none;
+                border-bottom: 1px solid {"#585864" if pal.is_dark else "#b8b8c4"};
                 color: {pal.text_muted};
             }}
             QTabBar#EditorTabBar QToolButton:hover {{
-                background-color: {pal.bg_button_hover};
-                color: {pal.text_on_accent};
+                background-color: {pal.bg_tab_hover};
+                color: {pal.text_primary};
             }}
             """
         )
