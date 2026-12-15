@@ -19,6 +19,123 @@ from ui.theme import get_active_palette
 
 TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
 TABLE_SEP_CELL_RE = re.compile(r"^\s*:?-{2,}:?\s*$")
+_CELL_INLINE_RE = re.compile(
+    r"(`[^`\n]+`)"
+    r"|(\*\*[^*\n]+\*\*|__[^_\n]+__)"
+    r"|(?<!\*)\*(?!\*)([^*\n]+)(?<!\*)\*(?!\*)"
+    r"|(~~[^~\n]+~~)"
+    r"|(\[[^\]]+\]\([^)]+\))"
+)
+
+
+def _parse_cell_runs(raw_text: str) -> List[Tuple[str, str]]:
+    """Split raw cell text into (kind, display_text) spans for rich table rendering."""
+    text = raw_text.replace(r"\|", "|").replace(r"\$", "$").strip()
+    if not text:
+        return []
+    runs: List[Tuple[str, str]] = []
+    pos = 0
+    for m in _CELL_INLINE_RE.finditer(text):
+        if m.start() > pos:
+            runs.append(("plain", clean_cell_text(text[pos : m.start()])))
+        if m.group(1) is not None:
+            runs.append(("code", m.group(1)[1:-1]))
+        elif m.group(2) is not None:
+            runs.append(("bold", clean_cell_text(m.group(2)[2:-2])))
+        elif m.group(3) is not None:
+            runs.append(("italic", clean_cell_text(m.group(3))))
+        elif m.group(4) is not None:
+            runs.append(("strike", clean_cell_text(m.group(4)[2:-2])))
+        elif m.group(5) is not None:
+            lm = re.match(r"^\[([^\]]+)\]\([^)]+\)$", m.group(5))
+            runs.append(("link", clean_cell_text(lm.group(1) if lm else m.group(5))))
+        pos = m.end()
+    if pos < len(text):
+        runs.append(("plain", clean_cell_text(text[pos:])))
+    return [(k, v) for k, v in runs if v]
+
+
+def _draw_cell_content(
+    painter: QPainter,
+    text_rect: QRectF,
+    raw_text: str,
+    alignment: Qt.AlignmentFlag,
+    base_font: QFont,
+    base_color: QColor,
+) -> None:
+    """Draw a table cell with inline code pills, bold, italic, strikethrough, and links."""
+    if "`" not in raw_text and "*" not in raw_text and "_" not in raw_text and "~" not in raw_text and "[" not in raw_text:
+        painter.setFont(base_font)
+        painter.setPen(base_color)
+        painter.drawText(text_rect, int(alignment), clean_cell_text(raw_text))
+        return
+
+    runs = _parse_cell_runs(raw_text)
+    if not runs:
+        return
+
+    pal = get_active_palette()
+    code_font = QFont("DejaVu Sans Mono", -1)
+    if base_font.pixelSize() > 0:
+        code_font.setPixelSize(max(9, int(round(base_font.pixelSize() * 0.88))))
+    else:
+        code_font.setPointSize(max(8, int(round(base_font.pointSize() * 0.88))))
+    code_font.setFixedPitch(True)
+
+    prepared: List[Tuple[str, str, QFont, QColor, float]] = []
+    total_w = 0.0
+    for kind, val in runs:
+        f = QFont(base_font)
+        col = QColor(base_color)
+        pad = 0.0
+        if kind == "code":
+            f = code_font
+            col = QColor(pal.md_code_fg)
+            pad = 8.0
+        elif kind == "bold":
+            f.setWeight(QFont.Weight.Bold)
+            col = QColor(pal.text_primary)
+        elif kind == "italic":
+            f.setItalic(True)
+        elif kind == "strike":
+            f.setStrikeOut(True)
+            col = QColor(pal.text_muted)
+        elif kind == "link":
+            f.setUnderline(True)
+            col = QColor(pal.md_link)
+        fm = QFontMetricsF(f)
+        w = fm.horizontalAdvance(val) + pad
+        prepared.append((kind, val, f, col, w))
+        total_w += w
+
+    if alignment & Qt.AlignmentFlag.AlignHCenter:
+        x = text_rect.left() + max(0.0, (text_rect.width() - total_w) / 2.0)
+    elif alignment & Qt.AlignmentFlag.AlignRight:
+        x = max(text_rect.left(), text_rect.right() - total_w)
+    else:
+        x = text_rect.left()
+
+    painter.save()
+    painter.setClipRect(text_rect)
+    for kind, val, f, col, w in prepared:
+        r_rect = QRectF(x, text_rect.top(), w, text_rect.height())
+        if kind == "code":
+            fm_c = QFontMetricsF(f)
+            pill_h = min(text_rect.height() - 6.0, fm_c.height() + 4.0)
+            pill_y = text_rect.center().y() - pill_h / 2.0
+            pill_rect = QRectF(x, pill_y, w, pill_h)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(QColor(pal.md_code_bg)))
+            painter.drawRoundedRect(pill_rect, 4.0, 4.0)
+            painter.setFont(f)
+            painter.setPen(col)
+            painter.drawText(pill_rect, int(Qt.AlignmentFlag.AlignCenter), val)
+        else:
+            painter.setFont(f)
+            painter.setPen(col)
+            painter.drawText(r_rect, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), val)
+        x += w
+    painter.restore()
 
 
 def clean_cell_text(text: str) -> str:
@@ -279,8 +396,10 @@ def get_table_column_widths(
         col_w = max(80.0, h_w)
         for _, r_cells in region.rows:
             if c_idx < len(r_cells):
-                c_text = clean_cell_text(r_cells[c_idx])
-                col_w = max(col_w, fm_b.horizontalAdvance(c_text) + 28.0)
+                raw_c = r_cells[c_idx]
+                c_text = clean_cell_text(raw_c)
+                extra_code_pad = 10.0 if "`" in raw_c else 0.0
+                col_w = max(col_w, fm_b.horizontalAdvance(c_text) + 28.0 + extra_code_pad)
         natural_widths.append(col_w)
 
     total_natural = sum(natural_widths)
@@ -369,20 +488,24 @@ def render_table(
 
     # Draw Header Cells shifted by clamped_scroll
     x_cursor = table_rect.left() - clamped_scroll
-    painter.setFont(header_font)
-    painter.setPen(QColor(pal.text_primary))
+    header_color = QColor(pal.text_primary)
     for c_idx in range(num_cols):
         w = col_widths[c_idx]
         c_rect = QRectF(x_cursor, table_rect.top(), w, row_height)
         hit_cells.append((region.start_block, c_idx, c_rect))
         text_rect = c_rect.adjusted(10.0, 0.0, -10.0, 0.0)
-        clean_text = clean_cell_text(region.headers[c_idx])
-        painter.drawText(text_rect, int(region.alignments[c_idx]), clean_text)
+        _draw_cell_content(
+            painter,
+            text_rect,
+            region.headers[c_idx],
+            region.alignments[c_idx],
+            header_font,
+            header_color,
+        )
         x_cursor += w
 
     # Draw Body Cells shifted by clamped_scroll
-    painter.setFont(body_font)
-    painter.setPen(QColor(pal.text_secondary))
+    body_color = QColor(pal.text_secondary)
     for r_idx, (block_num, r_cells) in enumerate(region.rows):
         y = table_rect.top() + (r_idx + 1) * row_height
         x_cursor = table_rect.left() - clamped_scroll
@@ -392,8 +515,14 @@ def render_table(
             hit_cells.append((block_num, c_idx, c_rect))
             text_rect = c_rect.adjusted(10.0, 0.0, -10.0, 0.0)
             cell_val = r_cells[c_idx] if c_idx < len(r_cells) else ""
-            clean_text = clean_cell_text(cell_val)
-            painter.drawText(text_rect, int(region.alignments[c_idx]), clean_text)
+            _draw_cell_content(
+                painter,
+                text_rect,
+                cell_val,
+                region.alignments[c_idx],
+                body_font,
+                body_color,
+            )
             x_cursor += w
 
     # Vertical column dividers (crisp 1px non-antialiased lines matching outer border)

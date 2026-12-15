@@ -445,6 +445,28 @@ class TestTableEditingFooterAndModes(unittest.TestCase):
 
         widget.deleteLater()
 
+    def test_table_cell_inline_code_and_rich_runs_render(self) -> None:
+        from PyQt6.QtCore import QRectF
+        from PyQt6.QtGui import QImage, QPainter
+        from utils.table import _parse_cell_runs, render_table
+
+        runs = _parse_cell_runs('`print("Hello")` and **bold** and *italic*')
+        self.assertEqual(runs[0], ("code", 'print("Hello")'))
+        self.assertIn(("bold", "bold"), runs)
+        self.assertIn(("italic", "italic"), runs)
+
+        widget = EditorPanel()
+        ed = widget.editor
+        ed.setPlainText('| Language | Example |\n| --- | --- |\n| Python | `print("Hello")` |\n')
+        ed.highlighter.refresh_regions()
+        tr = ed.highlighter.table_regions[0]
+
+        img = QImage(500, 120, QImage.Format.Format_ARGB32)
+        p = QPainter(img)
+        render_table(p, QRectF(0, 0, 500, 80), tr, ed.font())
+        p.end()
+        widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
