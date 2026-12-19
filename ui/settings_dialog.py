@@ -817,8 +817,33 @@ class ModernSettingsDialog(QDialog):
         layout.addWidget(r2)
         self.setting_rows.append(r2)
 
+        # 3. Support Development (Bitcoin BTC)
+        self._btc_copy_btn = QPushButton("Copy BTC Address")
+        self._btc_copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btc_copy_btn.clicked.connect(self._copy_btc_address)
+        self._secondary_action_buttons.append(self._btc_copy_btn)
+        r3 = SettingRow(
+            "Support Development (BTC)",
+            "bc1quj4lq7h66dn603vswk4yyu2mdf9kvwn85k49aq",
+            self._btc_copy_btn,
+        )
+        layout.addWidget(r3)
+        self.setting_rows.append(r3)
+
         layout.addStretch()
         return scroll
+
+    def _copy_btc_address(self) -> None:
+        """Copy the project Bitcoin address to the system clipboard."""
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText("bc1quj4lq7h66dn603vswk4yyu2mdf9kvwn85k49aq")
+        self._btc_copy_btn.setText("Copied")
+        if not hasattr(self, "_btc_reset_timer"):
+            self._btc_reset_timer = QTimer(self)
+            self._btc_reset_timer.setSingleShot(True)
+            self._btc_reset_timer.timeout.connect(lambda: self._btc_copy_btn.setText("Copy BTC Address"))
+        self._btc_reset_timer.start(1500)
 
     # =========================================================================
     # Event Handlers & State Persistence

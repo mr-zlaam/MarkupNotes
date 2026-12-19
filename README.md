@@ -164,7 +164,6 @@ markup-notes/
 
 If you find Markup Notes useful and would like to support its development:
 
-- **Polar:** [Support via Polar](https://polar.sh/checkout/polar_c_e7e6EdPHZtcS3t05moHSkzpveNiFr49G1A6Wp3cC8XR)
 - **Bitcoin (BTC):** `bc1quj4lq7h66dn603vswk4yyu2mdf9kvwn85k49aq`
 
 ---
