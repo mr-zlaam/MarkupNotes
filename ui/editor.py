@@ -901,8 +901,13 @@ class MarkdownEditor(QTextEdit):
         trimmed = trim_selection_past_structural_prefixes(doc_text, start, end)
         if trimmed is None:
             return
-        if trimmed != (start, end):
-            start, end = trimmed
+        new_start, new_end = trimmed
+        while new_end > new_start and doc_text[new_end - 1] in (" ", "\t", "\n", "\r"):
+            new_end -= 1
+        if new_end <= new_start:
+            return
+        if (new_start, new_end) != (start, end):
+            start, end = new_start, new_end
             cursor.setPosition(start)
             cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
             self.setTextCursor(cursor)
@@ -983,7 +988,7 @@ class MarkdownEditor(QTextEdit):
         if trimmed is None:
             return
         start, end = trimmed
-        while end > start and doc_text[end - 1] == "\n":
+        while end > start and doc_text[end - 1] in (" ", "\t", "\n", "\r"):
             end -= 1
         if end <= start:
             return
@@ -4217,6 +4222,18 @@ class MarkdownEditor(QTextEdit):
             view_mode = getattr(self, "view_mode", "live")
             if view_mode == "read":
                 super().mouseDoubleClickEvent(event)
+        cur = self.textCursor()
+        if cur.hasSelection():
+            sel_start = cur.selectionStart()
+            sel_end = cur.selectionEnd()
+            doc_text = self.document().toPlainText()
+            trimmed_end = sel_end
+            while trimmed_end > sel_start and doc_text[trimmed_end - 1] in (" ", "\t", "\n", "\r", "\u2029"):
+                trimmed_end -= 1
+            if trimmed_end > sel_start and trimmed_end != sel_end:
+                cur.setPosition(sel_start)
+                cur.setPosition(trimmed_end, QTextCursor.MoveMode.KeepAnchor)
+                self.setTextCursor(cur)
                 return
 
             # Tables in Live Preview: edit directly inside the cell without breaking into raw pipes
@@ -4262,6 +4279,18 @@ class MarkdownEditor(QTextEdit):
                     return
 
         super().mouseDoubleClickEvent(event)
+        cur = self.textCursor()
+        if cur.hasSelection():
+            sel_start = cur.selectionStart()
+            sel_end = cur.selectionEnd()
+            doc_text = self.document().toPlainText()
+            trimmed_end = sel_end
+            while trimmed_end > sel_start and doc_text[trimmed_end - 1] in (" ", "\t", "\n", "\r", "\u2029"):
+                trimmed_end -= 1
+            if trimmed_end > sel_start and trimmed_end != sel_end:
+                cur.setPosition(sel_start)
+                cur.setPosition(trimmed_end, QTextCursor.MoveMode.KeepAnchor)
+                self.setTextCursor(cur)
 
     def set_view_mode(self, mode: str) -> None:
         """Switch editor between 'live', 'source', and 'read' modes."""
