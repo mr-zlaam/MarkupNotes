@@ -586,6 +586,16 @@ class MarkdownEditor(QTextEdit):
             }}
         """)
         self.setViewportMargins(h_pad, 22, h_pad, 0)
+        self._sync_document_text_width()
+
+    def _sync_document_text_width(self) -> None:
+        """Keep document wrap width strictly synchronized with viewport width in WidgetWidth mode."""
+        if self.lineWrapMode() == QTextEdit.LineWrapMode.WidgetWidth:
+            vp_w = self.viewport().width()
+            if vp_w > 0:
+                doc = self.document()
+                if abs(doc.textWidth() - float(vp_w)) > 0.5:
+                    doc.setTextWidth(float(vp_w))
 
     def set_font_size(self, size_pt: int) -> None:
         """Set the editor base font size in points and update stylesheet."""
@@ -637,6 +647,7 @@ class MarkdownEditor(QTextEdit):
             else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
         if new_wrapped:
+            self._sync_document_text_width()
             self.reset_horizontal_scroll()
             if hasattr(self, "_transient_h_scrollbar"):
                 self._transient_h_scrollbar.hide_immediately()
@@ -1854,6 +1865,7 @@ class MarkdownEditor(QTextEdit):
             self._last_viewport_width = self.viewport().width()
             self._headings_dirty = True
             self._update_bottom_overscroll_margin()
+            self._sync_document_text_width()
             self.verticalScrollBar().setValue(max(0, scroll_y))
             self.reset_horizontal_scroll()
             self._sync_viewport_overlays()
@@ -5016,8 +5028,9 @@ class MarkdownEditor(QTextEdit):
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Update centered padding, bottom overscroll margin, and card heights when editor width changes."""
-        super().resizeEvent(event)
         self._refresh_editor_style()
+        super().resizeEvent(event)
+        self._sync_document_text_width()
         if self.lineWrapMode() == QTextEdit.LineWrapMode.WidgetWidth:
             self.reset_horizontal_scroll()
         self._headings_dirty = True
