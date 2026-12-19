@@ -82,7 +82,7 @@ from ui.highlighter import HR_RE, HTML_KBD_RE, LIST_RE, QUOTE_RE, MarkdownHighli
 from ui.image_lightbox import ImageLightboxOverlay
 from ui.selection_toolbar import SelectionFormatToolbar
 from ui.slash_menu import SlashCommand, SlashCommandPalette
-from ui.sticky_scroll import ScrollToTopButton, StickyScrollOverlay
+from ui.sticky_scroll import ScrollToBottomButton, ScrollToTopButton, StickyScrollOverlay
 from ui.tab_bar import EditorTabBar
 from ui.theme import get_active_palette
 from utils.sticky_scroll import ATX_HEADING_RE, HeadingEntry, compute_sticky_headings
@@ -532,8 +532,10 @@ class MarkdownEditor(QTextEdit):
         self._scroll_anim: Optional[QVariantAnimation] = None
         self.sticky_scroll = StickyScrollOverlay(parent=self.viewport())
         self.sticky_scroll.heading_clicked.connect(self._jump_to_sticky_heading)
-        self.scroll_to_top_btn = ScrollToTopButton(parent=self.viewport())
+        self.scroll_to_top_btn = ScrollToTopButton(parent=self)
         self.scroll_to_top_btn.clicked.connect(self.scroll_to_top)
+        self.scroll_to_bottom_btn = ScrollToBottomButton(parent=self)
+        self.scroll_to_bottom_btn.clicked.connect(self.scroll_to_bottom)
         self.verticalScrollBar().valueChanged.connect(self._on_vertical_scroll_changed)
 
     def _on_youtube_thumbnail_ready(self, video_id: str) -> None:
@@ -4970,12 +4972,30 @@ class MarkdownEditor(QTextEdit):
             self.sticky_scroll.setGeometry(0, 0, vp_w, self.sticky_scroll.height())
             self.sticky_scroll.raise_()
 
-        show_top_btn = scroll_y > 120 and self.verticalScrollBar().maximum() > 0
+        max_scroll = self.verticalScrollBar().maximum()
+        show_top_btn = max_scroll > 0 and scroll_y > 120
+        show_bottom_btn = max_scroll > 0 and scroll_y < max_scroll - 120
+
+        vbar = self.verticalScrollBar()
+        sb_pad = vbar.width() if vbar.isVisible() else 0
+        right_edge = self.width() - sb_pad
+        btn_gap = 8
+        margin = 18
+
+        self.scroll_to_bottom_btn.setVisible(show_bottom_btn)
+        if show_bottom_btn:
+            bx_b = max(12, right_edge - self.scroll_to_bottom_btn.width() - margin)
+            by_b = max(12, self.height() - self.scroll_to_bottom_btn.height() - margin)
+            self.scroll_to_bottom_btn.move(bx_b, by_b)
+            self.scroll_to_bottom_btn.raise_()
+
         self.scroll_to_top_btn.setVisible(show_top_btn)
         if show_top_btn:
-            bx = max(12, vp_w - self.scroll_to_top_btn.width() - 18)
-            by = max(12, vp_h - self.scroll_to_top_btn.height() - 18)
-            self.scroll_to_top_btn.move(bx, by)
+            bx_t = max(12, right_edge - self.scroll_to_top_btn.width() - margin)
+            by_t = max(12, self.height() - self.scroll_to_top_btn.height() - margin)
+            if show_bottom_btn:
+                by_t = max(12, by_t - self.scroll_to_bottom_btn.height() - btn_gap)
+            self.scroll_to_top_btn.move(bx_t, by_t)
             self.scroll_to_top_btn.raise_()
 
     def _jump_to_sticky_heading(self, block_number: int, y_top: Optional[float] = None) -> None:
@@ -5007,6 +5027,24 @@ class MarkdownEditor(QTextEdit):
         anim.setDuration(180)
         anim.setStartValue(start_val)
         anim.setEndValue(0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.valueChanged.connect(lambda val: vbar.setValue(int(val)))
+        anim.start()
+        self._scroll_anim = anim
+
+    def scroll_to_bottom(self) -> None:
+        """Smoothly animate the editor scrollbar to the bottom of the note."""
+        vbar = self.verticalScrollBar()
+        start_val = vbar.value()
+        target_val = vbar.maximum()
+        if start_val >= target_val:
+            return
+        if self._scroll_anim is not None:
+            self._scroll_anim.stop()
+        anim = QVariantAnimation(self)
+        anim.setDuration(180)
+        anim.setStartValue(start_val)
+        anim.setEndValue(target_val)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.valueChanged.connect(lambda val: vbar.setValue(int(val)))
         anim.start()
@@ -7341,4 +7379,5 @@ class EditorPanel(QWidget):
             self.empty_state.refresh_theme()
         self.editor.sticky_scroll.refresh_theme()
         self.editor.scroll_to_top_btn.update()
+        self.editor.scroll_to_bottom_btn.update()
         self.editor.viewport().update()

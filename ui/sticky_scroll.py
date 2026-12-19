@@ -128,14 +128,15 @@ class StickyScrollOverlay(QWidget):
 
 
 class ScrollToTopButton(QPushButton):
-    """Floating web-style scroll-to-top button anchored to the bottom-right of the viewport."""
+    """Floating web-style scroll button anchored to the bottom-right corner of the editor."""
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, direction: str = "up") -> None:
         super().__init__(parent=parent)
-        self.setObjectName("ScrollToTopBtn")
+        self._direction = "down" if direction == "down" else "up"
+        self.setObjectName("ScrollToBottomBtn" if self._direction == "down" else "ScrollToTopBtn")
         self.setFixedSize(34, 34)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Scroll to Top")
+        self.setToolTip("Scroll to Bottom" if self._direction == "down" else "Scroll to Top")
         self.setFlat(True)
         self._hovered = False
         self.setVisible(False)
@@ -170,10 +171,23 @@ class ScrollToTopButton(QPushButton):
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
 
-        # Upward arrow stem + chevron head
-        painter.drawLine(QPointF(cx, cy + 5.5), QPointF(cx, cy - 5.0))
+        # Directional arrow stem + chevron head
         chevron = QPainterPath()
-        chevron.moveTo(cx - 4.5, cy - 1.0)
-        chevron.lineTo(cx, cy - 5.5)
-        chevron.lineTo(cx + 4.5, cy - 1.0)
+        if self._direction == "down":
+            painter.drawLine(QPointF(cx, cy - 5.5), QPointF(cx, cy + 5.0))
+            chevron.moveTo(cx - 4.5, cy + 1.0)
+            chevron.lineTo(cx, cy + 5.5)
+            chevron.lineTo(cx + 4.5, cy + 1.0)
+        else:
+            painter.drawLine(QPointF(cx, cy + 5.5), QPointF(cx, cy - 5.0))
+            chevron.moveTo(cx - 4.5, cy - 1.0)
+            chevron.lineTo(cx, cy - 5.5)
+            chevron.lineTo(cx + 4.5, cy - 1.0)
         painter.drawPath(chevron)
+
+
+class ScrollToBottomButton(ScrollToTopButton):
+    """Floating scroll-to-bottom button matching ScrollToTopButton styling."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent=parent, direction="down")
