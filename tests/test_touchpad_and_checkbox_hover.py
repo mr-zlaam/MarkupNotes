@@ -226,12 +226,12 @@ class TestTouchpadAndCheckboxHover(unittest.TestCase):
         """Verify that heading sizes are dropped by 1 step for sleek proportional layout."""
         from ui.highlighter import MarkdownHighlighter
 
-        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[1], 24)
-        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[2], 20)
-        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[3], 18)
-        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[4], 16)
-        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[5], 15)
-        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[6], 14)
+        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[1], 18)
+        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[2], 16)
+        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[3], 14)
+        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[4], 13)
+        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[5], 12)
+        self.assertEqual(MarkdownHighlighter.HEADING_SIZES[6], 11)
 
     def test_slash_checkbox_on_existing_checkbox_line_ignored(self) -> None:
         """Verify selecting /checkbox on a line that is already a checkbox ignores duplicate insertion."""

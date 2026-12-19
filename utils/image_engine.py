@@ -19,8 +19,6 @@ from PyQt6.QtCore import QObject, QRectF, QRunnable, Qt, QThreadPool, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QTextDocument
 from PyQt6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
 
-from ui.theme import get_active_palette
-
 SUPPORTED_IMAGE_EXTENSIONS = frozenset({
     ".png",
     ".jpg",
@@ -476,6 +474,7 @@ def render_image_card(
             painter.setPen(QColor("#f5f5f7"))
             painter.drawText(b_rect, int(Qt.AlignmentFlag.AlignCenter), badge_text)
     else:
+        from ui.theme import get_active_palette
         pal = get_active_palette()
         painter.setPen(QPen(QColor(pal.border_default), 1.0))
         painter.setBrush(QColor(pal.code_card_bg))

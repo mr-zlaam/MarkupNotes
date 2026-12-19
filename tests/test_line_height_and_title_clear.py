@@ -217,7 +217,7 @@ class TestLineHeightAndTitleClear(unittest.TestCase):
         self.app.processEvents()
 
         fmt_beside = b0.layout().formats()[0].format
-        self.assertEqual(fmt_beside.fontPointSize(), 24.0, "# must be revealed when caret is beside prefix")
+        self.assertEqual(fmt_beside.fontPointSize(), 18.0, "# must be revealed when caret is beside prefix")
 
     def test_bullet_marker_reveals_only_near_syntax(self) -> None:
         """Verify that - stays hidden when cursor is in bullet text and reveals only near the prefix."""

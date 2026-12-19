@@ -4255,18 +4255,6 @@ class MarkdownEditor(QTextEdit):
             view_mode = getattr(self, "view_mode", "live")
             if view_mode == "read":
                 super().mouseDoubleClickEvent(event)
-        cur = self.textCursor()
-        if cur.hasSelection():
-            sel_start = cur.selectionStart()
-            sel_end = cur.selectionEnd()
-            doc_text = self.document().toPlainText()
-            trimmed_end = sel_end
-            while trimmed_end > sel_start and doc_text[trimmed_end - 1] in (" ", "\t", "\n", "\r", "\u2029"):
-                trimmed_end -= 1
-            if trimmed_end > sel_start and trimmed_end != sel_end:
-                cur.setPosition(sel_start)
-                cur.setPosition(trimmed_end, QTextCursor.MoveMode.KeepAnchor)
-                self.setTextCursor(cur)
                 return
 
             # Tables in Live Preview: edit directly inside the cell without breaking into raw pipes

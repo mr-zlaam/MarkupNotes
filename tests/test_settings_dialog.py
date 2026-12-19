@@ -189,8 +189,8 @@ class TestSettingsDialog(unittest.TestCase):
         self.assertEqual(self.config_manager.settings.editor.font_size, 20)
 
         # Change horizontal padding
-        dialog._on_horizontal_padding_changed(56)
-        self.assertEqual(self.config_manager.settings.editor.horizontal_padding, 56)
+        dialog._on_readable_line_width_changed(960)
+        self.assertEqual(self.config_manager.settings.editor.readable_line_width, 960)
         dialog.close()
 
     def test_editor_panel_settings_button_and_apply_config(self) -> None:
@@ -324,7 +324,7 @@ class TestSettingsDialog(unittest.TestCase):
         self.assertIn("Notes Storage Folder", titles)
         self.assertIn("Font Size", titles)
         self.assertIn("Line Height", titles)
-        self.assertIn("Horizontal Padding", titles)
+        self.assertIn("Readable Line Width", titles)
         self.assertIn("Word Wrap", titles)
         self.assertIn("Tab Indentation Width", titles)
         self.assertIn("Restore Factory Defaults", titles)

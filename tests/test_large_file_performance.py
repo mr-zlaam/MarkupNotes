@@ -116,6 +116,10 @@ class TestLargeFilePhase1Performance(unittest.TestCase):
         window = MainWindow(storage_manager=self.storage, config_manager=cfg)
         try:
             self.app.processEvents()
+            note = Note.from_file(note_path)
+            assert note is not None
+            window._on_note_selected(note)
+            self.app.processEvents()
             with patch.object(self.storage, "list_notes", wraps=self.storage.list_notes) as spy_list:
                 window._on_content_saved("updated body text")
                 self.app.processEvents()
