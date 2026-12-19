@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -21,8 +22,113 @@ from utils.icons import (
     create_number_list_icon,
 )
 from ui.color_popup import ColorPickerPopup
-from ui.context_menu import ModernContextMenu
 from ui.theme import get_active_palette
+
+
+class HeadingPickerPopup(QFrame):
+    """Non-focus-stealing dropdown popup for choosing heading levels (H1-H6) or Normal Text."""
+
+    heading_selected = pyqtSignal(str)  # Emits "h1".."h6" or "paragraph"
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowFlags(
+            Qt.WindowType.ToolTip
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        self.setObjectName("HeadingPickerPopup")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(2)
+
+        for level in range(1, 7):
+            btn = QPushButton(f"H{level}   Heading {level}", parent=self)
+            btn.setObjectName("HeadingOptionBtn")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            font = QFont(self.font())
+            font.setPointSize(max(9, 13 - level // 2))
+            font.setBold(level <= 3)
+            btn.setFont(font)
+            btn.clicked.connect(lambda checked=False, lvl=level: self._choose(f"h{lvl}"))
+            layout.addWidget(btn)
+
+        divider = QFrame(parent=self)
+        divider.setObjectName("HDivider")
+        divider.setFrameShape(QFrame.Shape.HLine)
+        layout.addWidget(divider)
+
+        normal_btn = QPushButton("Normal Text", parent=self)
+        normal_btn.setObjectName("HeadingOptionBtn")
+        normal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        normal_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        normal_btn.clicked.connect(lambda checked=False: self._choose("paragraph"))
+        layout.addWidget(normal_btn)
+
+        self.refresh_theme()
+
+    def _choose(self, format_key: str) -> None:
+        """Hide popup and emit selected heading format key."""
+        self.hide()
+        self.heading_selected.emit(format_key)
+
+    def refresh_theme(self) -> None:
+        """Apply active ThemePalette colors to the heading picker popup."""
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QFrame#HeadingPickerPopup {{
+                background-color: {pal.bg_card};
+                border: 1px solid {pal.border_strong};
+                border-radius: 8px;
+            }}
+            QPushButton#HeadingOptionBtn {{
+                background-color: transparent;
+                color: {pal.text_primary};
+                border: none;
+                border-radius: 4px;
+                text-align: left;
+                padding: 5px 10px;
+                min-width: 120px;
+            }}
+            QPushButton#HeadingOptionBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#HeadingOptionBtn:pressed {{
+                background-color: {pal.bg_selected};
+            }}
+            QFrame#HDivider {{
+                background-color: {pal.border_default};
+                height: 1px;
+                max-height: 1px;
+                margin: 2px 4px;
+            }}
+        """)
+        self.adjustSize()
+
+    def show_below_widget(self, anchor: QWidget) -> None:
+        """Position and show the popup anchored below the given button."""
+        self.adjustSize()
+        pos = anchor.mapToGlobal(QPoint(0, anchor.height() + 4))
+        x = pos.x()
+        y = pos.y()
+
+        screen = anchor.screen()
+        if screen:
+            geom = screen.availableGeometry()
+            if y + self.height() > geom.bottom() - 8:
+                y = anchor.mapToGlobal(QPoint(0, -self.height() - 4)).y()
+            if x + self.width() > geom.right() - 8:
+                x = geom.right() - self.width() - 8
+            if x < geom.left() + 8:
+                x = geom.left() + 8
+
+        self.move(x, y)
+        self.show()
+        self.raise_()
 
 
 class SelectionFormatToolbar(QFrame):
@@ -48,15 +154,18 @@ class SelectionFormatToolbar(QFrame):
 
         # 0. Heading Dropdown Button (H1-H6 & Normal Text)
         self.heading_btn = QPushButton("H", parent=self)
-        self.heading_btn.setObjectName("FormatBtn")
+        self.heading_btn.setObjectName("HeadingFormatBtn")
         self.heading_btn.setToolTip("Heading (H1-H6)")
         heading_font = QFont(self.font())
         heading_font.setPointSize(11)
         heading_font.setBold(True)
         self.heading_btn.setFont(heading_font)
+        self.heading_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.heading_btn.setIcon(create_chevron_icon("down", color="#d0d0d4", size=10))
+        self.heading_btn.setIconSize(QSize(10, 10))
         self.heading_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.heading_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.heading_btn.clicked.connect(self._show_heading_menu)
+        self.heading_btn.clicked.connect(self._toggle_heading_popup)
         layout.addWidget(self.heading_btn)
 
         # Divider 0
@@ -196,6 +305,11 @@ class SelectionFormatToolbar(QFrame):
         self.chevron_btn.clicked.connect(self._toggle_color_popup)
         layout.addWidget(self.chevron_btn)
 
+        # Independent Heading Level Popup (non-focus-stealing so editor keeps focus)
+        self.heading_popup = HeadingPickerPopup(parent=None)
+        self.heading_popup.heading_selected.connect(self.format_requested.emit)
+        self.destroyed.connect(self.heading_popup.deleteLater)
+
         # Independent Text & Highlight Color Modal Popup
         self.color_popup = ColorPickerPopup(parent=None)
         self.color_popup.text_color_selected.connect(self.text_color_requested.emit)
@@ -228,6 +342,23 @@ class SelectionFormatToolbar(QFrame):
             QPushButton#FormatBtn:pressed {{
                 background-color: {pal.bg_selected};
             }}
+            QPushButton#HeadingFormatBtn {{
+                background-color: transparent;
+                color: {pal.text_primary};
+                border: none;
+                border-radius: 4px;
+                font-size: 13px;
+                padding: 0px 5px;
+                min-width: 34px;
+                min-height: 26px;
+            }}
+            QPushButton#HeadingFormatBtn:hover {{
+                background-color: {pal.bg_hover};
+                color: {pal.text_primary};
+            }}
+            QPushButton#HeadingFormatBtn:pressed {{
+                background-color: {pal.bg_selected};
+            }}
             QFrame#VDivider {{
                 background-color: {pal.border_default};
                 width: 1px;
@@ -235,51 +366,47 @@ class SelectionFormatToolbar(QFrame):
                 margin: 4px 2px;
             }}
         """)
+        self.heading_btn.setIcon(create_chevron_icon("down", color=pal.text_secondary, size=10))
         self.bullet_btn.setIcon(create_bullet_list_icon(color=pal.text_secondary, size=14))
         self.number_btn.setIcon(create_number_list_icon(color=pal.text_secondary, size=14))
         self.todo_btn.setIcon(create_checkbox_icon(color=pal.accent, box_color=pal.text_secondary, size=14))
         self.link_btn.setIcon(create_link_icon(color=pal.text_secondary, size=14))
         self.chevron_btn.setIcon(create_chevron_icon("down", color=pal.text_secondary, size=12))
+        self.heading_popup.refresh_theme()
         self.color_popup.refresh_theme()
 
         self.adjustSize()
 
-    def _show_heading_menu(self) -> None:
-        """Open a compact heading level menu (H1-H6 and Normal Text) below the H button."""
+    def _toggle_heading_popup(self) -> None:
+        """Toggle the visibility of the heading picker popup anchored below the H button."""
         if hasattr(self, "color_popup") and self.color_popup.isVisible():
             self.color_popup.hide()
-        menu = ModernContextMenu(parent=self)
-        actions = []
-        for level in range(1, 7):
-            act = menu.addAction(f"H{level}  Heading {level}")
-            actions.append((act, f"h{level}"))
-        menu.addSeparator()
-        normal_act = menu.addAction("Normal Text")
-        actions.append((normal_act, "paragraph"))
-
-        pos = self.heading_btn.mapToGlobal(QPoint(0, self.heading_btn.height() + 4))
-        chosen = menu.exec(pos)
-        if chosen is not None:
-            for act, fmt_key in actions:
-                if chosen == act:
-                    self.format_requested.emit(fmt_key)
-                    break
+        if self.heading_popup.isVisible():
+            self.heading_popup.hide()
+        else:
+            self.heading_popup.show_below_widget(self.heading_btn)
 
     def _toggle_color_popup(self) -> None:
         """Toggle the visibility of the color picker popup anchored below the chevron."""
+        if hasattr(self, "heading_popup") and self.heading_popup.isVisible():
+            self.heading_popup.hide()
         if self.color_popup.isVisible():
             self.color_popup.hide()
         else:
             self.color_popup.show_below_widget(self.chevron_btn)
 
     def hide(self) -> None:
-        """Hide toolbar and close any active color modal."""
+        """Hide toolbar and close any active dropdown popups."""
+        if hasattr(self, "heading_popup"):
+            self.heading_popup.hide()
         if hasattr(self, "color_popup"):
             self.color_popup.hide()
         super().hide()
 
     def show_above_rect(self, global_rect: QRect) -> None:
         """Position and display the toolbar centered directly above the selection bounds."""
+        if hasattr(self, "heading_popup") and self.heading_popup.isVisible():
+            self.heading_popup.hide()
         if hasattr(self, "color_popup") and self.color_popup.isVisible():
             self.color_popup.hide()
         self.adjustSize()
