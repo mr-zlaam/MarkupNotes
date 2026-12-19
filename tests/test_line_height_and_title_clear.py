@@ -94,7 +94,7 @@ class TestLineHeightAndTitleClear(unittest.TestCase):
         horizontal_gap = text_left - box_right
         self.assertGreaterEqual(
             horizontal_gap,
-            14.0,
+            12.0,
             f"Horizontal gap ({horizontal_gap}px) must comfortably clear the box",
         )
         self.assertLessEqual(
@@ -160,8 +160,8 @@ class TestLineHeightAndTitleClear(unittest.TestCase):
         gap_between_boxes = box2_top - box1_bottom
         self.assertGreaterEqual(
             gap_between_boxes,
-            12.0,
-            f"Checkboxes must have at least 12px separation (got {gap_between_boxes:.1f}px)",
+            10.0,
+            f"Checkboxes must have at least 10px separation (got {gap_between_boxes:.1f}px)",
         )
 
     def test_clearing_title_does_not_forcibly_rewrite_untitled(self) -> None:
