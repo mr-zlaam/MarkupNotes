@@ -5740,21 +5740,27 @@ class MarkdownEditor(QTextEdit):
                 self.viewport().update()
                 return
             else:
-                is_list_or_cb = (
-                    LIST_RE.match(line_text) is not None
-                    or CHECKBOX_PATTERN.match(line_text) is not None
-                )
-                if is_list_or_cb:
-                    # Indent or unindent the entire list/checkbox line at start of block
+                cb_match = CHECKBOX_PATTERN.match(line_text)
+                list_match = None if cb_match is not None else LIST_RE.match(line_text)
+                item_match = cb_match if cb_match is not None else list_match
+                if item_match is not None:
+                    prefix_end = item_match.start(4)
+                    is_empty_item = not line_text[prefix_end:].strip()
                     cursor.beginEditBlock()
-                    c = QTextCursor(block)
-                    c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
                     if is_shift:
+                        c = QTextCursor(block)
+                        c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
                         rem = 2 if line_text.startswith("  ") else (1 if line_text.startswith(" ") else 0)
                         for _ in range(rem):
                             c.deleteChar()
-                    else:
+                    elif pos_in_block <= prefix_end or is_empty_item:
+                        # Indent the entire list/checkbox line only when at the start/marker or empty item
+                        c = QTextCursor(block)
+                        c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
                         c.insertText("  ")
+                    else:
+                        # Mid-line Tab inserts spaces at the cursor without shifting the line
+                        cursor.insertText("  ")
                     cursor.endEditBlock()
                     self.viewport().update()
                     return
