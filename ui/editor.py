@@ -5769,10 +5769,13 @@ class MarkdownEditor(QTextEdit):
             return
 
         # 5. Tab & Shift+Tab: Smart indentation for lists, checkboxes, selections, and text
-        if event.key() == Qt.Key.Key_Tab and not (
+        if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) and not (
             event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
         ):
-            is_shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            is_shift = (
+                event.key() == Qt.Key.Key_Backtab
+                or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            )
             if cursor.hasSelection():
                 # Indent / unindent all blocks spanning the selection
                 start_pos = cursor.selectionStart()
@@ -5788,7 +5791,14 @@ class MarkdownEditor(QTextEdit):
                     c = QTextCursor(b_curr)
                     c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
                     if is_shift:
-                        rem = 2 if b_text.startswith("  ") else (1 if b_text.startswith(" ") else 0)
+                        if b_text.startswith("\t"):
+                            rem = 1
+                        elif b_text.startswith("  "):
+                            rem = 2
+                        elif b_text.startswith(" "):
+                            rem = 1
+                        else:
+                            rem = 0
                         for _ in range(rem):
                             c.deleteChar()
                     else:
@@ -5810,7 +5820,14 @@ class MarkdownEditor(QTextEdit):
                     if is_shift:
                         c = QTextCursor(block)
                         c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
-                        rem = 2 if line_text.startswith("  ") else (1 if line_text.startswith(" ") else 0)
+                        if line_text.startswith("\t"):
+                            rem = 1
+                        elif line_text.startswith("  "):
+                            rem = 2
+                        elif line_text.startswith(" "):
+                            rem = 1
+                        else:
+                            rem = 0
                         for _ in range(rem):
                             c.deleteChar()
                     elif pos_in_block <= prefix_end or is_empty_item:
