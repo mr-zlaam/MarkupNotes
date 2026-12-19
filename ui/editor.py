@@ -649,6 +649,11 @@ class MarkdownEditor(QTextEdit):
 
     def _on_selection_changed(self) -> None:
         """Show or hide the floating format toolbar based on current text selection."""
+        if self.isReadOnly() or getattr(self, "view_mode", "live") == "read":
+            if hasattr(self, "format_toolbar") and self.format_toolbar.isVisible():
+                self.format_toolbar.hide()
+            return
+
         cursor = self.textCursor()
         if not cursor.hasSelection() or not cursor.selectedText().strip():
             if hasattr(self, "format_toolbar") and self.format_toolbar.isVisible():
@@ -662,6 +667,8 @@ class MarkdownEditor(QTextEdit):
 
     def _show_format_toolbar(self) -> None:
         """Compute the bounding rectangle of selected text and anchor the toolbar above it."""
+        if self.isReadOnly() or getattr(self, "view_mode", "live") == "read":
+            return
         cursor = self.textCursor()
         if not cursor.hasSelection():
             return
@@ -687,6 +694,8 @@ class MarkdownEditor(QTextEdit):
 
     def _apply_text_format(self, format_type: str) -> None:
         """Apply or toggle inline/block markdown formatting on selection or cursor position."""
+        if self.isReadOnly() or getattr(self, "view_mode", "live") == "read":
+            return
         cursor = self.textCursor()
 
         # 1. Block-level list and checkbox formatting
@@ -959,6 +968,8 @@ class MarkdownEditor(QTextEdit):
 
     def _apply_inline_color_markup(self, color: str, tag_name: str, formatter) -> None:
         """Apply, change, or remove inline color/highlight markup while preserving scroll position."""
+        if self.isReadOnly() or getattr(self, "view_mode", "live") == "read":
+            return
         cursor = self.textCursor()
         if not cursor.hasSelection():
             return
@@ -1015,6 +1026,8 @@ class MarkdownEditor(QTextEdit):
 
     def _apply_block_heading(self, level: int) -> None:
         """Apply or toggle markdown heading level (1 to 6) on current block or selection."""
+        if self.isReadOnly() or getattr(self, "view_mode", "live") == "read":
+            return
         level = max(1, min(6, level))
         target_prefix = "#" * level + " "
 
@@ -4263,6 +4276,11 @@ class MarkdownEditor(QTextEdit):
             self.highlighter.update_active_modes()
             self.highlighter.rehighlight()
         self.setReadOnly(mode == "read")
+        if mode == "read":
+            if hasattr(self, "format_toolbar") and self.format_toolbar.isVisible():
+                self.format_toolbar.hide()
+            if hasattr(self, "slash_palette") and self.slash_palette.isVisible():
+                self.slash_palette.hide()
         if self._title_widget is not None:
             self._title_widget.setReadOnly(mode == "read")
         self._dirty_margin_blocks = None
