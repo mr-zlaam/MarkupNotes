@@ -181,6 +181,8 @@ class ModernInputDialog(QDialog):
         if prompt:
             prompt_lbl = QLabel(prompt, parent=self)
             prompt_lbl.setObjectName("PromptLabel")
+            prompt_lbl.setTextFormat(Qt.TextFormat.AutoText)
+            prompt_lbl.setWordWrap(True)
             title_vbox.addWidget(prompt_lbl)
 
         hdr_layout.addLayout(title_vbox, stretch=1)

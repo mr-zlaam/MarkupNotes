@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from html import escape as html_escape
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
@@ -104,6 +105,10 @@ class _ExplorerTreeWidget(QTreeWidget):
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_F2:
+            self._explorer._trigger_rename_selected()
+            event.accept()
+            return
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.selectedItems():
             self._explorer._trigger_delete_selected()
             event.accept()
@@ -967,16 +972,26 @@ class ExplorerSidebar(QWidget):
         target = self._resolve_target_folder_for_creation()
         self.create_note_in_folder_requested.emit(target)
 
+    def _format_subfolder_prompt(self, parent_folder: Path) -> str:
+        """Build a rich-text prompt highlighting the target parent folder name."""
+        pal = get_active_palette()
+        safe_name = html_escape(parent_folder.name)
+        return (
+            f'Create subfolder inside '
+            f'<span style="color: {pal.accent}; font-weight: 600;">"{safe_name}"</span>:'
+        )
+
     def _on_add_folder_clicked(self, force_root: bool = False) -> None:
         parent_folder = None if force_root else self._resolve_target_folder_for_creation()
         prompt = (
-            f"Create subfolder inside '{parent_folder.name}':"
+            self._format_subfolder_prompt(parent_folder)
             if parent_folder is not None
             else "Enter folder name:"
         )
+        title = "New Subfolder" if parent_folder is not None else "New Folder"
         name, ok = ModernInputDialog.get_text(
             self,
-            "New Folder",
+            title,
             prompt,
             icon_type="folder",
             validator=validate_folder_name,
@@ -986,6 +1001,22 @@ class ExplorerSidebar(QWidget):
             self.create_folder_requested.emit(name.strip(), parent_folder)
 
     # ── Context Menus ──────────────────────────────────────────────────────
+
+    def _trigger_rename_selected(self) -> None:
+        """Open the rename modal for the currently focused/selected folder or note."""
+        selected = self.tree_widget.selectedItems()
+        target = selected[0] if len(selected) == 1 else self.tree_widget.currentItem()
+        if target is None or len(selected) > 1:
+            return
+        kind = target.data(0, ROLE_KIND)
+        if kind == "folder":
+            folder = target.data(0, ROLE_PATH)
+            if folder is not None:
+                self.rename_folder_requested.emit(folder)
+        elif kind == "note":
+            note = target.data(0, ROLE_NOTE)
+            if isinstance(note, Note):
+                self.rename_note_requested.emit(note)
 
     def _trigger_delete_selected(self) -> None:
         """Delete the currently selected items (single or multi-selection)."""
@@ -1091,7 +1122,7 @@ class ExplorerSidebar(QWidget):
             sub_name, ok = ModernInputDialog.get_text(
                 self,
                 "New Subfolder",
-                f"Create subfolder inside '{folder.name}':",
+                self._format_subfolder_prompt(folder),
                 icon_type="folder",
                 validator=validate_folder_name,
                 max_length=MAX_FOLDER_NAME_LENGTH,
