@@ -62,6 +62,21 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.7.1" date="2026-12-20">
+      <description>
+        <p>New Features and Improvements:</p>
+        <ul>
+          <li>Kept images rendered in Live mode on caret focus with a hover source toggle pill.</li>
+          <li>Added heading level controls (H1-H6 and Normal Text) to the floating selection toolbar and balanced heading sizes relative to note titles.</li>
+          <li>Added MRU recent-file ranking in Quick Open (Ctrl+P), F2 rename shortcut with highlighted subfolder creation prompt, and outside-width scroll-to-top and scroll-to-bottom buttons.</li>
+        </ul>
+        <p>Bug Fixes:</p>
+        <ul>
+          <li>Fixed Source mode syntax visibility, Shift+Tab outdenting, double-click trailing whitespace selection, horizontal scroll lock, and wrapped document text-width sync.</li>
+          <li>Fixed circular import in image engine and double-click return handling in editor.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-14">
       <description>
         <p>New Features:</p>

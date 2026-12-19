@@ -10,7 +10,7 @@ from typing import Optional
 import xml.etree.ElementTree as ET
 
 FLATPAK_APP_ID = "io.github.mr_zlaam.MarkupNotes"
-FALLBACK_VERSION = "0.7.0"
+FALLBACK_VERSION = "0.7.1"
 _PYPROJECT_VERSION_RE = re.compile(r'^\s*version\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 
 
