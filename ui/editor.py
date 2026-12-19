@@ -523,6 +523,7 @@ class MarkdownEditor(QTextEdit):
         # Transient auto-hiding scrollbars (vertical & horizontal)
         self._transient_scrollbar = TransientScrollBarController(self.verticalScrollBar(), parent=self)
         self._transient_h_scrollbar = TransientScrollBarController(self.horizontalScrollBar(), parent=self)
+        self.horizontalScrollBar().valueChanged.connect(self._on_horizontal_scroll_changed)
 
         # Scrolling title widget, VS Code-style sticky heading overlay, and scroll-to-top button
         self._title_widget: Optional[QWidget] = None
@@ -635,8 +636,10 @@ class MarkdownEditor(QTextEdit):
             if new_wrapped
             else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
-        if new_wrapped and hasattr(self, "_transient_h_scrollbar"):
-            self._transient_h_scrollbar.hide_immediately()
+        if new_wrapped:
+            self.reset_horizontal_scroll()
+            if hasattr(self, "_transient_h_scrollbar"):
+                self._transient_h_scrollbar.hide_immediately()
         self.word_wrap_toggled.emit(new_wrapped)
         return new_wrapped
 
@@ -1864,6 +1867,13 @@ class MarkdownEditor(QTextEdit):
         hsb = self.horizontalScrollBar()
         if hsb is not None and hsb.value() != 0:
             hsb.setValue(0)
+
+    def _on_horizontal_scroll_changed(self, value: int) -> None:
+        """Keep horizontal scroll pinned to 0 while soft word wrap is active."""
+        if value != 0 and self.lineWrapMode() == QTextEdit.LineWrapMode.WidgetWidth:
+            hsb = self.horizontalScrollBar()
+            if hsb is not None:
+                hsb.setValue(0)
 
     def setPlainText(self, text: str) -> None:
         """Set editor plain text, reset undo history, refresh regions, and apply block margins in one pass."""
@@ -5008,6 +5018,8 @@ class MarkdownEditor(QTextEdit):
         """Update centered padding, bottom overscroll margin, and card heights when editor width changes."""
         super().resizeEvent(event)
         self._refresh_editor_style()
+        if self.lineWrapMode() == QTextEdit.LineWrapMode.WidgetWidth:
+            self.reset_horizontal_scroll()
         self._headings_dirty = True
         self._update_bottom_overscroll_margin()
         self._sync_viewport_overlays()
