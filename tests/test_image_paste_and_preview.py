@@ -132,12 +132,20 @@ class TestImagePasteAndPreview(unittest.TestCase):
             self.assertEqual(len(img_rects), 1)
             self.assertGreaterEqual(img_rects[0].height(), 100.0)
 
-            # Move cursor onto line 1 -> switches to active_image (raw Markdown editable)
+            # Move cursor onto line 1 -> stays rendered (inactive_image) until toggled via source icon
             c = editor.textCursor()
             c.setPosition(editor.document().findBlockByNumber(1).position() + 2)
             editor.setTextCursor(c)
             app.processEvents()
+            self.assertEqual(editor.highlighter._block_modes.get(1)[0], "inactive_image")
+
+            # Explicit toggle switches to active_image (raw Markdown editable) and back
+            editor._toggle_image_source(1)
+            app.processEvents()
             self.assertEqual(editor.highlighter._block_modes.get(1)[0], "active_image")
+            editor._toggle_image_source(1)
+            app.processEvents()
+            self.assertEqual(editor.highlighter._block_modes.get(1)[0], "inactive_image")
 
             editor.deleteLater()
 

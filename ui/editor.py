@@ -481,6 +481,7 @@ class MarkdownEditor(QTextEdit):
         # Markdown image preview interaction state & lightbox overlay
         self._image_card_rects: dict[int, tuple[QRectF, ImageRegion]] = {}
         self._hovered_image_block: Optional[int] = None
+        self._image_edit_btn_rects: Dict[int, QRectF] = {}
         self._image_resize_drag: Optional[tuple[int, float, float, float]] = None  # (block, start_x, start_w, live_w)
         self._image_lightbox: Optional[ImageLightboxOverlay] = None
         RemoteImageCacheManager.instance().image_ready.connect(self._on_remote_image_ready)
@@ -1643,9 +1644,10 @@ class MarkdownEditor(QTextEdit):
 
             inactive_image_blocks: dict[int, tuple[float, bool]] = {}
             if not is_source_mode and self.highlighter.image_regions:
+                expanded_imgs = getattr(self.highlighter, "expanded_image_blocks", set())
                 avail_w = max(200.0, float(self.viewport().width() - round(24.0 * scale)))
                 for ir in self.highlighter.image_regions:
-                    if not (ir.start_block <= active_bn <= ir.end_block):
+                    if view_mode == "read" or ir.start_block not in expanded_imgs:
                         pix = get_cached_image_pixmap(
                             ir.raw_src,
                             note_dir=self._note_dir,
@@ -2076,6 +2078,29 @@ class MarkdownEditor(QTextEdit):
         clipboard.setImage(qimg)
         return True
 
+    def _toggle_image_source(self, start_block: int) -> None:
+        """Toggle an image block between rendered preview and raw markdown source in Live mode."""
+        if getattr(self, "view_mode", "live") != "live":
+            return
+        expanded = self.highlighter.expanded_image_blocks
+        if start_block in expanded:
+            expanded.discard(start_block)
+        else:
+            expanded.add(start_block)
+            blk = self.document().findBlockByNumber(start_block)
+            if blk.isValid():
+                cur = self.textCursor()
+                cur.setPosition(blk.position())
+                cur.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+                self.setTextCursor(cur)
+        changed = self.highlighter.update_active_modes()
+        for b_num in changed | {start_block}:
+            blk = self.document().findBlockByNumber(b_num)
+            if blk.isValid():
+                self.highlighter.rehighlightBlock(blk)
+        self._schedule_margin_update(blocks=changed | {start_block})
+        self.viewport().update()
+
     def _open_image_lightbox(self, ir: ImageRegion) -> bool:
         """Open a full-window blurred lightbox overlay for the clicked ImageRegion."""
         qimg = load_full_image(
@@ -2103,12 +2128,19 @@ class MarkdownEditor(QTextEdit):
         self._image_lightbox = None
 
     def _focus_image_markdown_line(self, ir: ImageRegion) -> None:
-        """Place the cursor on the image's Markdown block so raw ![alt](path) syntax can be edited."""
+        """Toggle the image's raw Markdown block open and focus it so ![alt](path) syntax can be edited."""
         target_block = self.document().findBlockByNumber(ir.start_block)
         if target_block.isValid():
+            self.highlighter.expanded_image_blocks.add(ir.start_block)
             cur = QTextCursor(target_block)
             cur.movePosition(QTextCursor.MoveOperation.EndOfBlock)
             self.setTextCursor(cur)
+            changed = self.highlighter.update_active_modes()
+            for b_num in changed | {ir.start_block}:
+                blk = self.document().findBlockByNumber(b_num)
+                if blk.isValid():
+                    self.highlighter.rehighlightBlock(blk)
+            self._schedule_margin_update(blocks=changed | {ir.start_block})
             self.ensureCursorVisible()
             self.setFocus()
             self.viewport().update()
@@ -2993,9 +3025,34 @@ class MarkdownEditor(QTextEdit):
 
         # 4.8 Render Inactive Markdown Image Previews (![alt](path))
         self._image_card_rects.clear()
+        self._image_edit_btn_rects.clear()
+        expanded_imgs = getattr(self.highlighter, "expanded_image_blocks", set())
         mismatched_card_blocks: Set[int] = set()
         for ir in self.highlighter.image_regions:
-            if ir.start_block <= active_bn <= ir.end_block:
+            if view_mode == "live" and ir.start_block in expanded_imgs:
+                b_img_src = self.document().findBlockByNumber(ir.start_block)
+                if b_img_src.isValid():
+                    src_rect = doc_layout.blockBoundingRect(b_img_src)
+                    src_top = float(src_rect.top()) - scroll_y
+                    if -40.0 <= src_top <= vp_height:
+                        btn_w = round(54.0 * scale)
+                        btn_h = round(20.0 * scale)
+                        btn_x = max(4.0, vp_width - btn_w - round(8.0 * scale))
+                        btn_y = max(2.0, src_top + round(2.0 * scale))
+                        btn_r = QRectF(btn_x, btn_y, float(btn_w), float(btn_h))
+                        self._image_edit_btn_rects[ir.start_block] = btn_r
+                        painter.save()
+                        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                        painter.setPen(QPen(QColor(pal.border_strong), 1.0))
+                        painter.setBrush(QBrush(QColor(pal.bg_card)))
+                        painter.drawRoundedRect(btn_r, 4.0, 4.0)
+                        b_font = QFont(self.font())
+                        b_font.setPixelSize(max(9, int(round(10 * scale))))
+                        b_font.setWeight(QFont.Weight.DemiBold)
+                        painter.setFont(b_font)
+                        painter.setPen(QColor(pal.text_secondary))
+                        painter.drawText(btn_r, int(Qt.AlignmentFlag.AlignCenter), "Preview")
+                        painter.restore()
                 continue
             b_img = self.document().findBlockByNumber(ir.start_block)
             if not b_img.isValid():
@@ -3051,6 +3108,26 @@ class MarkdownEditor(QTextEdit):
                 show_resize_handle=(is_resizing or self._hovered_image_block == ir.start_block),
                 active_width_badge=(int(round(self._image_resize_drag[3])) if is_resizing else None),
             )
+
+            if view_mode == "live" and self._hovered_image_block == ir.start_block:
+                btn_w = round(26.0 * scale)
+                btn_h = round(22.0 * scale)
+                btn_x = img_rect.right() - btn_w - round(6.0 * scale)
+                btn_y = img_rect.top() + round(6.0 * scale)
+                btn_r = QRectF(btn_x, btn_y, float(btn_w), float(btn_h))
+                self._image_edit_btn_rects[ir.start_block] = btn_r
+                painter.save()
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setPen(QPen(QColor(pal.border_strong), 1.0))
+                painter.setBrush(QBrush(QColor(pal.bg_card)))
+                painter.drawRoundedRect(btn_r, 4.0, 4.0)
+                b_font = QFont("DejaVu Sans Mono", -1)
+                b_font.setPixelSize(max(9, int(round(10 * scale))))
+                b_font.setWeight(QFont.Weight.Bold)
+                painter.setFont(b_font)
+                painter.setPen(QColor(pal.text_secondary))
+                painter.drawText(btn_r, int(Qt.AlignmentFlag.AlignCenter), "</>")
+                painter.restore()
 
             if has_sel and (ir.start_block <= sel_end_b and ir.end_block >= sel_start_b):
                 painter.save()
@@ -3959,6 +4036,18 @@ class MarkdownEditor(QTextEdit):
             )
             return
 
+        # Image source toggle button hover (rendered preview '</>' or expanded 'Preview')
+        for _img_bn, btn_r in list(self._image_edit_btn_rects.items()):
+            if btn_r.contains(pos):
+                self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+                expanded = _img_bn in getattr(self.highlighter, "expanded_image_blocks", set())
+                QToolTip.showText(
+                    event.globalPosition().toPoint(),
+                    "Show image preview" if expanded else "Toggle image source",
+                    self.viewport(),
+                )
+                return
+
         # Inactive Markdown image card hover (show right-edge resize handle + cursor)
         hit_img = self._image_at_pos(pos)
         hovered_img_bn = hit_img[1].start_block if hit_img is not None else None
@@ -4228,7 +4317,12 @@ class MarkdownEditor(QTextEdit):
                     self._open_url(vr.url)
                     return
 
-            # 5.7 Click on Image Card -> start drag-resize on right handle, or open blurred lightbox
+            # 5.7 Click on Image source toggle button ('</>' / 'Preview') or Image Card
+            for img_bn, btn_r in list(self._image_edit_btn_rects.items()):
+                if btn_r.contains(pos):
+                    self._toggle_image_source(img_bn)
+                    return
+
             hit_img = self._image_at_pos(pos)
             if hit_img is not None:
                 img_rect, ir = hit_img

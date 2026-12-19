@@ -115,6 +115,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.code_regions: List[CodeRegion] = []
         self.video_regions: List[VideoRegion] = []
         self.image_regions: List[ImageRegion] = []
+        self.expanded_image_blocks: Set[int] = set()
         self.date_blocks: Dict[int, date] = {}
         self._block_modes: Dict[int, Tuple[str, int]] = {}
         self._ui_scale: float = 1.0
@@ -472,11 +473,13 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 for b in range(vr.start_block, vr.end_block + 1):
                     new_modes[b] = ("inactive_video", video_pt)
 
-        # 7. Markdown Image Previews (![alt](path))
+        # 7. Markdown Image Previews (![alt](path)) — stay rendered unless explicitly toggled to source
         image_pt = max(10, int(round(14 * scale)))
+        valid_img_starts = {ir.start_block for ir in self.image_regions}
+        self.expanded_image_blocks.intersection_update(valid_img_starts)
         for ir in self.image_regions:
             active_in_image = force_active or (
-                not force_inactive and (ir.start_block <= self.active_block_number <= ir.end_block)
+                not force_inactive and ir.start_block in self.expanded_image_blocks
             )
             if active_in_image:
                 for b in range(ir.start_block, ir.end_block + 1):
