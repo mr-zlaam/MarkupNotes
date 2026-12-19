@@ -712,6 +712,14 @@ class MarkdownEditor(QTextEdit):
             return
         cursor = self.textCursor()
 
+        # 0. Heading formatting (h1..h6 or paragraph to clear)
+        if format_type in ("h1", "h2", "h3", "h4", "h5", "h6", "paragraph"):
+            level = 0 if format_type == "paragraph" else int(format_type[1])
+            self._apply_block_heading(level)
+            if self.textCursor().hasSelection():
+                self._show_format_toolbar()
+            return
+
         # 1. Block-level list and checkbox formatting
         if format_type in ("bullet", "number", "todo", "checkbox"):
             has_orig_sel = cursor.hasSelection()
@@ -1044,11 +1052,12 @@ class MarkdownEditor(QTextEdit):
         self._apply_inline_color_markup(color, "mark", apply_highlight_color_to_markdown)
 
     def _apply_block_heading(self, level: int) -> None:
-        """Apply or toggle markdown heading level (1 to 6) on current block or selection."""
+        """Apply or toggle markdown heading level (1 to 6, or 0 to clear) on current block or selection."""
         if self.isReadOnly() or getattr(self, "view_mode", "live") == "read":
             return
-        level = max(1, min(6, level))
-        target_prefix = "#" * level + " "
+        clear_heading = level <= 0
+        level = max(1, min(6, level)) if not clear_heading else 0
+        target_prefix = "" if clear_heading else ("#" * level + " ")
 
         cursor = self.textCursor()
         has_sel = cursor.hasSelection()
@@ -1069,7 +1078,7 @@ class MarkdownEditor(QTextEdit):
             curr = curr.next()
 
         non_empty = [b for b in blocks if b.text().strip()]
-        all_match_target = bool(non_empty) and all(
+        all_match_target = (not clear_heading) and bool(non_empty) and all(
             re.match(r"^\s*" + re.escape(target_prefix), b.text()) for b in non_empty
         )
 
@@ -1082,7 +1091,7 @@ class MarkdownEditor(QTextEdit):
             content = b_text[len(indent) :]
             cleaned = re.sub(r"^(#{1,6}\s+|[-*+]\s*(\[[ xX]?\])?\s*|\d+\.\s*)", "", content)
 
-            if all_match_target:
+            if clear_heading or all_match_target:
                 new_line = indent + cleaned
             else:
                 new_line = indent + target_prefix + cleaned

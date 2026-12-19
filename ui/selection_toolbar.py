@@ -21,13 +21,14 @@ from utils.icons import (
     create_number_list_icon,
 )
 from ui.color_popup import ColorPickerPopup
+from ui.context_menu import ModernContextMenu
 from ui.theme import get_active_palette
 
 
 class SelectionFormatToolbar(QFrame):
     """Floating pill toolbar anchored directly above highlighted/selected text."""
 
-    format_requested = pyqtSignal(str)  # Emits format key: "bold", "italic", "strike", "underline", "link", "code"
+    format_requested = pyqtSignal(str)  # Emits format key: "bold", "italic", "strike", "underline", "link", "code", "h1".."h6", "paragraph"
     text_color_requested = pyqtSignal(str)  # Emits hex code or ""
     highlight_color_requested = pyqtSignal(str)  # Emits hex code or ""
 
@@ -44,6 +45,25 @@ class SelectionFormatToolbar(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 3, 4, 3)
         layout.setSpacing(2)
+
+        # 0. Heading Dropdown Button (H1-H6 & Normal Text)
+        self.heading_btn = QPushButton("H", parent=self)
+        self.heading_btn.setObjectName("FormatBtn")
+        self.heading_btn.setToolTip("Heading (H1-H6)")
+        heading_font = QFont(self.font())
+        heading_font.setPointSize(11)
+        heading_font.setBold(True)
+        self.heading_btn.setFont(heading_font)
+        self.heading_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.heading_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.heading_btn.clicked.connect(self._show_heading_menu)
+        layout.addWidget(self.heading_btn)
+
+        # Divider 0
+        divider0 = QFrame(parent=self)
+        divider0.setObjectName("VDivider")
+        divider0.setFrameShape(QFrame.Shape.VLine)
+        layout.addWidget(divider0)
 
         # 1. Bold Button
         self.bold_btn = QPushButton("B", parent=self)
@@ -223,6 +243,27 @@ class SelectionFormatToolbar(QFrame):
         self.color_popup.refresh_theme()
 
         self.adjustSize()
+
+    def _show_heading_menu(self) -> None:
+        """Open a compact heading level menu (H1-H6 and Normal Text) below the H button."""
+        if hasattr(self, "color_popup") and self.color_popup.isVisible():
+            self.color_popup.hide()
+        menu = ModernContextMenu(parent=self)
+        actions = []
+        for level in range(1, 7):
+            act = menu.addAction(f"H{level}  Heading {level}")
+            actions.append((act, f"h{level}"))
+        menu.addSeparator()
+        normal_act = menu.addAction("Normal Text")
+        actions.append((normal_act, "paragraph"))
+
+        pos = self.heading_btn.mapToGlobal(QPoint(0, self.heading_btn.height() + 4))
+        chosen = menu.exec(pos)
+        if chosen is not None:
+            for act, fmt_key in actions:
+                if chosen == act:
+                    self.format_requested.emit(fmt_key)
+                    break
 
     def _toggle_color_popup(self) -> None:
         """Toggle the visibility of the color picker popup anchored below the chevron."""

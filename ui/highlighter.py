@@ -86,7 +86,8 @@ HTML_KBD_RE = re.compile(r"(<kbd>)(.+?)(</kbd>)", re.IGNORECASE)
 class MarkdownHighlighter(QSyntaxHighlighter):
     """Applies live rich styling and hides markdown syntax on inactive lines and blocks."""
 
-    HEADING_SIZES = {1: 24, 2: 20, 3: 18, 4: 16, 5: 15, 6: 14}
+    # Point sizes scaled so H1 (~24px at 96 DPI) stays below the 26px note title
+    HEADING_SIZES = {1: 18, 2: 16, 3: 14, 4: 13, 5: 12, 6: 11}
     HEADING_COLORS = {
         1: "#ffffff",
         2: "#f5f5f7",
