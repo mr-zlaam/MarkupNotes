@@ -1187,7 +1187,11 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                         weight=(QFont.Weight.Bold if base_bold else None),
                         font_size=base_point_size,
                     )
-                    syntax_fmt = self.marker_format if is_active else self.hidden_format
+                    show_link_syntax = (
+                        getattr(self, "view_mode", "live") == "source"
+                        or (is_active and m_start <= self.cursor_pos_in_block <= m_end)
+                    )
+                    syntax_fmt = self.marker_format if show_link_syntax else self.hidden_format
                     self._format(text, g1_start, g1_end - g1_start, syntax_fmt)
                     self._format(text, g3_start, g3_end - g3_start, syntax_fmt)
 
@@ -1205,7 +1209,11 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                         fmt.setFontWeight(QFont.Weight.Bold)
                     self._format(text, g5_start, g5_end - g5_start, fmt)
 
-                    syntax_fmt = self.marker_format if is_active else self.hidden_format
+                    show_link_syntax = (
+                        getattr(self, "view_mode", "live") == "source"
+                        or (is_active and m_start <= self.cursor_pos_in_block <= m_end)
+                    )
+                    syntax_fmt = self.marker_format if show_link_syntax else self.hidden_format
                     self._format(text, g4_start, g4_end - g4_start, syntax_fmt)
                     self._format(text, g6_start, g6_end - g6_start, syntax_fmt)
 
