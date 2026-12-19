@@ -639,7 +639,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         """Apply cursor-aware Obsidian-style highlighting to the current block."""
         block_num = self.currentBlock().blockNumber()
         view_mode = getattr(self, "view_mode", "live")
-        if view_mode == "source":
+        is_source = view_mode == "source"
+        if is_source:
             is_active = True
             cursor_pos = 0
         elif view_mode == "read":
@@ -765,13 +766,17 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             prefix_start = len(indent)
             prefix_len = len(prefix)
             is_checked = status.lower() == "x"
-            self._format(text, prefix_start, prefix_len, self.checkbox_prefix_format)
+            if is_source:
+                self._format(text, prefix_start, prefix_len, self.list_marker_format)
+            else:
+                self._format(text, prefix_start, prefix_len, self.checkbox_prefix_format)
 
             if is_checked:
-                # Eliminate horizontal layout shift between '[ ]' and '[x]'
-                bracket_open = text.find("[", prefix_start)
-                if bracket_open != -1:
-                    self._format(text, bracket_open + 1, 1, self.checkbox_x_format)
+                if not is_source:
+                    # Eliminate horizontal layout shift between '[ ]' and '[x]'
+                    bracket_open = text.find("[", prefix_start)
+                    if bracket_open != -1:
+                        self._format(text, bracket_open + 1, 1, self.checkbox_x_format)
                 text_start = prefix_start + prefix_len
                 self._format(text, text_start, len(text) - text_start, self.checked_task_format)
 
@@ -799,12 +804,16 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             elif inner_cb:
                 l_indent, l_prefix, l_status, _ = inner_cb.groups()
                 p_start = len(prefix) + len(l_indent)
-                self._format(text, p_start, len(l_prefix), self.checkbox_prefix_format)
+                if is_source:
+                    self._format(text, p_start, len(l_prefix), self.list_marker_format)
+                else:
+                    self._format(text, p_start, len(l_prefix), self.checkbox_prefix_format)
                 if l_status.lower() == "x":
                     is_checked = True
-                    bracket_open = text.find("[", p_start)
-                    if bracket_open != -1:
-                        self._format(text, bracket_open + 1, 1, self.checkbox_x_format)
+                    if not is_source:
+                        bracket_open = text.find("[", p_start)
+                        if bracket_open != -1:
+                            self._format(text, bracket_open + 1, 1, self.checkbox_x_format)
                     t_start = p_start + len(l_prefix)
                     self._format(text, t_start, len(text) - t_start, self.checked_task_format)
             else:
@@ -900,6 +909,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         is_checked: bool = False,
     ) -> None:
         """Apply inline markdown styles and hide syntax markers when line is inactive."""
+        is_source = getattr(self, "view_mode", "live") == "source"
         dim_color = self.checked_task_format.foreground().color()
         pal = get_active_palette()
         code_spans: List[tuple[int, int]] = []
@@ -962,7 +972,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 bs_start = m.start()
                 if self._in_spans(bs_start, m.end(), protected_spans):
                     continue
-                if is_active and bs_start <= self.cursor_pos_in_block <= m.end():
+                if is_source or (is_active and bs_start <= self.cursor_pos_in_block <= m.end()):
                     bs_fmt = QTextCharFormat(self.marker_format)
                     if base_point_size:
                         bs_fmt.setFontPointSize(base_point_size)
@@ -1057,8 +1067,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     fg=dim_color if is_checked else None,
                     font_size=base_point_size,
                 )
-                self._format(text, g1_s, g1_e - g1_s, self.hidden_format)
-                self._format(text, g3_s, g3_e - g3_s, self.hidden_format)
+                syn_fmt = self.marker_format if is_source else self.hidden_format
+                self._format(text, g1_s, g1_e - g1_s, syn_fmt)
+                self._format(text, g3_s, g3_e - g3_s, syn_fmt)
 
             for m in HTML_MARK_RE.finditer(text):
                 g1_s, g1_e = m.span(1)
@@ -1075,8 +1086,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     is_checked=is_checked,
                     dim_color=dim_color,
                 )
-                self._format(text, g1_s, g1_e - g1_s, self.hidden_format)
-                self._format(text, g4_s, g4_e - g4_s, self.hidden_format)
+                syn_fmt = self.marker_format if is_source else self.hidden_format
+                self._format(text, g1_s, g1_e - g1_s, syn_fmt)
+                self._format(text, g4_s, g4_e - g4_s, syn_fmt)
 
             for m in HTML_SPAN_COLOR_RE.finditer(text):
                 g1_s, g1_e = m.span(1)
@@ -1093,8 +1105,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     is_checked=is_checked,
                     dim_color=dim_color,
                 )
-                self._format(text, g1_s, g1_e - g1_s, self.hidden_format)
-                self._format(text, g4_s, g4_e - g4_s, self.hidden_format)
+                syn_fmt = self.marker_format if is_source else self.hidden_format
+                self._format(text, g1_s, g1_e - g1_s, syn_fmt)
+                self._format(text, g4_s, g4_e - g4_s, syn_fmt)
 
             for m in HTML_KBD_RE.finditer(text):
                 g1_s, g1_e = m.span(1)

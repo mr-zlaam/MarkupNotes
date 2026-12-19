@@ -3121,8 +3121,8 @@ class MarkdownEditor(QTextEdit):
                             painter.drawText(top_rect, int(Qt.AlignmentFlag.AlignCenter), km.group(2))
                             painter.restore()
 
-            # Checkbox (never paint inside a code block)
-            if block.userState() != 1:
+            # Checkbox (never paint inside a code block or in source mode)
+            if view_mode != "source" and block.userState() != 1:
                 match = CHECKBOX_PATTERN.match(text)
                 if match:
                     indent, full_prefix, status, _ = match.groups()
@@ -3164,7 +3164,8 @@ class MarkdownEditor(QTextEdit):
 
             # Bullet list item vector rendering (renders when block is inactive OR caret is in content)
             if (
-                block.userState() != 1
+                view_mode != "source"
+                and block.userState() != 1
                 and b_num not in self.highlighter._block_modes
             ):
                 if not CHECKBOX_PATTERN.match(text):
