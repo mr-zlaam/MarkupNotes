@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from importlib import metadata
 from pathlib import Path
-import tomllib
+import re
+import sys
 from typing import Optional
 import xml.etree.ElementTree as ET
 
 FLATPAK_APP_ID = "io.github.mr_zlaam.MarkupNotes"
 FALLBACK_VERSION = "0.7.0"
+_PYPROJECT_VERSION_RE = re.compile(r'^\s*version\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 
 
 def _read_version_from_metainfo(xml_path: Path) -> Optional[str]:
@@ -29,9 +31,18 @@ def _read_version_from_metainfo(xml_path: Path) -> Optional[str]:
 
 
 def _read_version_from_pyproject(pyproject_path: Path) -> Optional[str]:
-    """Return project.version from pyproject.toml if present."""
+    """Return project.version from pyproject.toml if present (Python 3.10 compatible)."""
     if not pyproject_path.is_file():
         return None
+    try:
+        import tomllib  # Python 3.11+
+    except ModuleNotFoundError:
+        try:
+            text = pyproject_path.read_text(encoding="utf-8")
+        except OSError:
+            return None
+        match = _PYPROJECT_VERSION_RE.search(text)
+        return match.group(1).strip() if match else None
     try:
         with pyproject_path.open("rb") as fh:
             data = tomllib.load(fh)
@@ -43,7 +54,12 @@ def _read_version_from_pyproject(pyproject_path: Path) -> Optional[str]:
 
 def get_app_version(base_dir: Optional[Path] = None) -> str:
     """Resolve the current application version dynamically (Flatpak metainfo -> pyproject -> package)."""
-    root_dir = base_dir or Path(__file__).resolve().parent.parent
+    if base_dir is not None:
+        root_dir = base_dir
+    elif getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        root_dir = Path(getattr(sys, "_MEIPASS"))
+    else:
+        root_dir = Path(__file__).resolve().parent.parent
 
     metainfo_candidates = [
         Path(f"/app/share/metainfo/{FLATPAK_APP_ID}.metainfo.xml"),

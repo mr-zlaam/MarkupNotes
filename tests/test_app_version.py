@@ -43,6 +43,15 @@ class TestAppVersion(unittest.TestCase):
             (root / "pyproject.toml").write_text('[project]\nversion = "0.8.5"\n', encoding="utf-8")
             self.assertEqual(get_app_version(base_dir=root), "0.8.5")
 
+    def test_reads_pyproject_without_tomllib_python310(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pyproject.toml").write_text('[project]\nversion = "0.9.1"\n', encoding="utf-8")
+            with patch.dict(sys.modules, {"tomllib": None}):
+                self.assertEqual(get_app_version(base_dir=root), "0.9.1")
+
     def test_settings_about_page_displays_dynamic_version(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             mgr = ConfigManager(config_file=Path(tmp) / "settings.json")

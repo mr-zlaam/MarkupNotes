@@ -80,6 +80,8 @@ echo "==> Compiling application with PyInstaller (stripped of unused Qt modules)
     --clean \
     --add-data "$PROJECT_ROOT/assets:assets" \
     --add-data "$PROJECT_ROOT/utils:utils" \
+    --add-data "$PROJECT_ROOT/flatpak/io.github.mr_zlaam.MarkupNotes.metainfo.xml:flatpak" \
+    --add-data "$PROJECT_ROOT/pyproject.toml:." \
     --hidden-import storage.credential_store \
     --hidden-import PyQt6.QtCore \
     --hidden-import PyQt6.QtGui \
