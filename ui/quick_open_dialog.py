@@ -131,11 +131,13 @@ class QuickOpenDialog(QWidget):
         root_dir: Path,
         *,
         open_tab_paths: Optional[Set[Path]] = None,
+        recent_paths: Optional[List[Path]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent=parent)
         self._root_dir: Path = root_dir
         self._open_tab_paths: Set[Path] = set(open_tab_paths or ())
+        self._recent_paths: List[Path] = list(recent_paths or ())
         self._all_files: List[Tuple[Path, str, str]] = list_vault_markdown_files(root_dir)
 
         self.setObjectName("QuickOpenOverlay")
@@ -236,6 +238,7 @@ class QuickOpenDialog(QWidget):
             self._all_files,
             query,
             open_tab_paths=self._open_tab_paths,
+            recent_paths=self._recent_paths,
             max_results=80,
         )
         self.results_list.clear()

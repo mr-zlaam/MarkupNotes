@@ -536,6 +536,7 @@ class MainWindow(QMainWindow):
         self.editor.load_note(note)
         self.explorer_sidebar.select_note_by_path(str(note.path), emit_signal=False)
         self._reveal_active_note_parents(note)
+        self._record_recent_file(note.path)
         self._schedule_session_save()
 
     def _on_tab_close_requested(self, path: Path) -> None:
@@ -609,13 +610,27 @@ class MainWindow(QMainWindow):
         if self._active_search_overlay is overlay:
             self._active_search_overlay = None
 
+    def _record_recent_file(self, path: Path) -> None:
+        """Move `path` to the front of the persisted MRU recent-files list."""
+        try:
+            key = str(path.resolve())
+        except OSError:
+            key = str(path)
+        current = list(self.config_manager.settings.session.recent_files)
+        if current and current[0] == key:
+            return
+        updated = [key] + [p for p in current if p != key]
+        self.config_manager.update_session(recent_files=updated[:100], save=False)
+
     def _on_quick_open(self) -> None:
         """Open VS Code-style Ctrl+P Quick Open in-window fuzzy file search overlay."""
         self._dismiss_active_search_overlay()
         open_tabs = set(self.editor.tab_bar.all_paths())
+        recent_paths = [Path(p) for p in self.config_manager.settings.session.recent_files]
         dlg = QuickOpenDialog(
             self.storage.root_dir,
             open_tab_paths=open_tabs,
+            recent_paths=recent_paths,
             parent=self,
         )
         dlg.file_selected.connect(self._on_quick_open_file_selected)
@@ -1478,6 +1493,7 @@ class MainWindow(QMainWindow):
         self.editor.tab_bar.open_tab(note.path, note.title, activate=True, emit_signal=False)
         self.editor.load_note(note)
         self._reveal_active_note_parents(note)
+        self._record_recent_file(note.path)
         self._schedule_session_save()
 
     def _on_create_note_in_folder(self, folder: Optional[Path]) -> None:

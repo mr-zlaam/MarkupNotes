@@ -529,6 +529,7 @@ def rank_vault_files(
     query: str,
     *,
     open_tab_paths: Optional[Set[Path]] = None,
+    recent_paths: Optional[List[Path]] = None,
     max_results: int = 80,
 ) -> List[FileCandidate]:
     """Fuzzy-filter and rank vault Markdown files for Ctrl+P Quick Open."""
@@ -540,19 +541,33 @@ def rank_vault_files(
             except OSError:
                 open_set.add(op)
 
+    recent_rank: dict[Path, int] = {}
+    if recent_paths:
+        for idx, rp in enumerate(recent_paths):
+            try:
+                resolved_rp = rp.resolve()
+            except OSError:
+                resolved_rp = rp
+            if resolved_rp not in recent_rank:
+                recent_rank[resolved_rp] = idx
+
     q = query.strip()
     candidates: List[FileCandidate] = []
+    candidate_recent_idx: dict[Path, Optional[int]] = {}
 
     for path, rel_path, title in files:
         parent_str = str(Path(rel_path).parent).replace("\\", "/")
         folder_label = "" if parent_str in ("", ".") else parent_str
         try:
-            is_open = path.resolve() in open_set
+            resolved_path = path.resolve()
         except OSError:
-            is_open = path in open_set
+            resolved_path = path
+        is_open = resolved_path in open_set
+        r_idx = recent_rank.get(resolved_path)
+        candidate_recent_idx[path] = r_idx
 
         if not q:
-            base_score = 1000 if is_open else 0
+            base_score = (2000 - r_idx) if r_idx is not None else (1000 if is_open else 0)
             candidates.append(
                 FileCandidate(
                     path=path,
@@ -581,6 +596,8 @@ def rank_vault_files(
 
         if is_open:
             score += 25
+        if r_idx is not None:
+            score += max(0, 20 - r_idx)
 
         candidates.append(
             FileCandidate(
@@ -597,6 +614,13 @@ def rank_vault_files(
     if q:
         candidates.sort(key=lambda c: (-c.score, len(c.note_title), c.rel_path.lower()))
     else:
-        candidates.sort(key=lambda c: (-c.score, c.rel_path.lower()))
+        candidates.sort(
+            key=lambda c: (
+                0 if candidate_recent_idx[c.path] is not None else 1,
+                candidate_recent_idx[c.path] if candidate_recent_idx[c.path] is not None else 0,
+                0 if c.is_open else 1,
+                c.rel_path.lower(),
+            )
+        )
 
     return candidates[:max_results]

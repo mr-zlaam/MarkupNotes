@@ -92,6 +92,7 @@ class SessionConfig:
     last_scroll_y: int = 0
     collapsed_folders: List[str] = field(default_factory=list)
     open_tabs: List[str] = field(default_factory=list)
+    recent_files: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -201,6 +202,12 @@ class AppSettings:
             if isinstance(raw_open_tabs, list)
             else []
         )
+        raw_recent_files = sess_data.get("recent_files", [])
+        recent_files = (
+            [str(p) for p in raw_recent_files if isinstance(p, str) and p][:100]
+            if isinstance(raw_recent_files, list)
+            else []
+        )
         session = SessionConfig(
             last_folder=str(sess_data.get("last_folder", "")),
             last_note=str(sess_data.get("last_note", "")),
@@ -208,6 +215,7 @@ class AppSettings:
             last_scroll_y=max(0, int(sess_data.get("last_scroll_y", 0))),
             collapsed_folders=collapsed_folders,
             open_tabs=open_tabs,
+            recent_files=recent_files,
         )
 
         return cls(
@@ -516,6 +524,7 @@ class ConfigManager:
         last_scroll_y: Optional[int] = None,
         collapsed_folders: Optional[List[str]] = None,
         open_tabs: Optional[List[str]] = None,
+        recent_files: Optional[List[str]] = None,
         save: bool = True,
     ) -> None:
         """Update and optionally persist last active folder, note, cursor, scroll, tabs, and tree state."""
@@ -531,6 +540,8 @@ class ConfigManager:
             self.settings.session.collapsed_folders = list(collapsed_folders)
         if open_tabs is not None:
             self.settings.session.open_tabs = list(open_tabs)
+        if recent_files is not None:
+            self.settings.session.recent_files = list(recent_files)[:100]
         if save:
             self.save()
 
