@@ -142,6 +142,7 @@ EXCLUDE_LIBS=(
     "libatspi.so*"
     "libfontconfig.so*"
     "libfreetype.so*"
+    "libexpat.so*"
     "libdbus-1.so*"
     "libX11.so*"
     "libX11-xcb.so*"
