@@ -2647,6 +2647,21 @@ class MarkdownEditor(QTextEdit):
 
         self.viewport().update()
 
+    def _placeholder_target_block(self, cur: QTextCursor, view_mode: str) -> Optional[QTextBlock]:
+        """Return the block where the body placeholder should be painted, or None."""
+        if not self._body_placeholder or view_mode == "read":
+            return None
+        if self.document().characterCount() <= 1:
+            return self.document().firstBlock()
+        if not self.hasFocus() or cur.hasSelection() or self.isReadOnly():
+            return None
+        block = cur.block()
+        if not block.isValid() or block.text() or block.userState() == 1:
+            return None
+        if block.blockNumber() in self.highlighter._block_modes:
+            return None
+        return block
+
     def paintEvent(self, event: QPaintEvent) -> None:
         """Paint editor text, vector checkboxes, styled tables, math equations, and mermaid diagrams."""
         super().paintEvent(event)
@@ -2661,26 +2676,27 @@ class MarkdownEditor(QTextEdit):
         vp_width = self.viewport().width()
         pal = get_active_palette()
 
-        if self.document().characterCount() <= 1 and self._body_placeholder:
-            first_cur = QTextCursor(self.document().firstBlock())
-            c_rect = self.cursorRect(first_cur)
-            painter.save()
-            painter.setFont(self.font())
-            painter.setPen(QColor(pal.text_muted))
-            ph_rect = QRect(
-                c_rect.left(),
-                c_rect.top(),
-                max(100, vp_width - c_rect.left() - 16),
-                max(c_rect.height(), self.fontMetrics().height()),
-            )
-            painter.drawText(
-                ph_rect,
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                self._body_placeholder,
-            )
-            painter.restore()
-
         cur = self.textCursor()
+        ph_block = self._placeholder_target_block(cur, view_mode)
+        if ph_block is not None:
+            ph_cur = QTextCursor(ph_block)
+            c_rect = self.cursorRect(ph_cur)
+            if c_rect.bottom() >= 0 and c_rect.top() <= vp_height:
+                painter.save()
+                painter.setFont(self.font())
+                painter.setPen(QColor(pal.text_muted))
+                ph_rect = QRect(
+                    c_rect.left(),
+                    c_rect.top(),
+                    max(100, vp_width - c_rect.left() - 16),
+                    max(c_rect.height(), self.fontMetrics().height()),
+                )
+                painter.drawText(
+                    ph_rect,
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    self._body_placeholder,
+                )
+                painter.restore()
         has_sel = cur.hasSelection()
         sel_start = cur.selectionStart() if has_sel else -1
         sel_end = cur.selectionEnd() if has_sel else -1
