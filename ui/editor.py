@@ -1874,11 +1874,27 @@ class MarkdownEditor(QTextEdit):
 
             self.highlighter.active_block_number = cur.block().blockNumber()
             self.highlighter.cursor_pos_in_block = cur.positionInBlock()
+            view_mode_changed = getattr(self.highlighter, "view_mode", "live") != self.view_mode
+            self.highlighter.view_mode = self.view_mode
             self._fixed_height_blocks = self._collect_card_region_blocks()
             self._last_viewport_width = self.viewport().width()
             self._headings_dirty = True
             self._update_bottom_overscroll_margin()
             self._sync_document_text_width()
+            changed = self.highlighter.update_active_modes()
+            if view_mode_changed:
+                self.highlighter.rehighlight()
+                self._dirty_margin_blocks = None
+                self._needs_bulk_line_height = True
+                self._update_block_margins()
+                self._needs_bulk_line_height = False
+            elif changed:
+                for b_num in changed:
+                    b = doc.findBlockByNumber(b_num)
+                    if b.isValid():
+                        self.highlighter.rehighlightBlock(b)
+                self._dirty_margin_blocks = changed | self._collect_card_region_blocks()
+                self._update_block_margins()
             self.verticalScrollBar().setValue(max(0, scroll_y))
             self.reset_horizontal_scroll()
             self._sync_viewport_overlays()
@@ -1916,16 +1932,17 @@ class MarkdownEditor(QTextEdit):
             self.highlighter.active_block_number = cur.block().blockNumber()
             self.highlighter.cursor_pos_in_block = cur.positionInBlock()
             changed = self.highlighter.refresh_regions()
-            self._dirty_margin_blocks = None
-            self._needs_bulk_line_height = True
-            self._update_block_margins()
-            self._needs_bulk_line_height = False
             if changed:
                 doc = self.document()
                 for b_num in changed:
                     b = doc.findBlockByNumber(b_num)
                     if b.isValid():
                         self.highlighter.rehighlightBlock(b)
+            self._sync_document_text_width()
+            self._dirty_margin_blocks = None
+            self._needs_bulk_line_height = True
+            self._update_block_margins()
+            self._needs_bulk_line_height = False
             self.undo_manager.reset(self.toPlainText(), cur.anchor(), cur.position())
             self.reset_horizontal_scroll()
             self._sync_viewport_overlays()
