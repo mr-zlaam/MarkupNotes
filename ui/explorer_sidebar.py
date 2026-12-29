@@ -1202,7 +1202,7 @@ class ExplorerSidebar(QWidget):
             current = self._folder_colors.get(str(target))
         else:
             current = self._note_colors.get(str(target.path)) if isinstance(target, Note) else None
-        initial = QColor(current) if current else QColor("#0a84ff")
+        initial = QColor(current) if current else QColor(get_active_palette().accent)
         chosen = ModernColorDialog.get_color(initial=initial, parent=self)
         if chosen.isValid():
             self._apply_color(is_folder, target, chosen.name())

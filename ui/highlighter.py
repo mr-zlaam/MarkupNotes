@@ -163,7 +163,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.strike_format.setForeground(QColor(pal.md_checked_fg))
         self.checked_task_format.setForeground(QColor(pal.md_checked_fg))
         self.tag_format.setForeground(QColor("#bf5af2" if pal.is_dark else "#8944ab"))
-        self.math_source_format.setForeground(QColor("#64d2ff" if pal.is_dark else "#0077b6"))
+        self.math_source_format.setForeground(QColor(pal.accent))
         self.kbd_format.setBackground(QColor(pal.bg_surface))
         self.kbd_format.setForeground(QColor(pal.text_primary))
 
@@ -207,7 +207,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.math_source_format = QTextCharFormat()
         self.math_source_format.setFontFamilies(["monospace"])
         self.math_source_format.setFontFixedPitch(True)
-        self.math_source_format.setForeground(QColor("#64d2ff"))
+        self.math_source_format.setForeground(QColor(pal.accent))
 
         # Active table pipe format
         self.table_pipe_format = QTextCharFormat()
@@ -1143,7 +1143,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 def_marker_fmt = QTextCharFormat()
                 if base_point_size:
                     def_marker_fmt.setFontPointSize(base_point_size)
-                def_marker_fmt.setForeground(dim_color if is_checked else QColor(pal.md_link))
+                def_marker_fmt.setForeground(dim_color if is_checked else QColor(pal.accent))
                 def_marker_fmt.setFontWeight(QFont.Weight.DemiBold)
                 self._format(text, marker_s, marker_e - marker_s, def_marker_fmt)
                 if not is_active:
@@ -1161,7 +1161,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     if any(cs <= f_start and f_end <= ce for cs, ce in fn_code_spans):
                         continue
                     fn_fmt = QTextCharFormat()
-                    fn_fmt.setForeground(dim_color if is_checked else QColor(pal.md_link))
+                    fn_fmt.setForeground(dim_color if is_checked else QColor(pal.accent))
                     fn_fmt.setFontWeight(QFont.Weight.DemiBold)
                     if not is_active:
                         fn_fmt.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignSuperScript)

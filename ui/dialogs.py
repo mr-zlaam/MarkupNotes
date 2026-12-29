@@ -590,7 +590,7 @@ class ModernColorDialog(QColorDialog):
         parent: Optional[QWidget] = None,
         title: str = "Select Color",
     ) -> None:
-        super().__init__(initial if initial is not None else QColor("#0a84ff"), parent)
+        super().__init__(initial if initial is not None else QColor(get_active_palette().accent), parent)
         self.setWindowTitle(title)
         self.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
         self._modernize_ui()

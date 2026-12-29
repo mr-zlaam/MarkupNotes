@@ -186,7 +186,7 @@ class ModernDiffDialog(QDialog):
         pal = get_active_palette()
         add_bg, add_fg = ("#14321d", "#56d364") if pal.is_dark else ("#e6f6ea", "#1a7f37")
         del_bg, del_fg = ("#381a1f", "#f85149") if pal.is_dark else ("#ffebe9", "#cf222e")
-        hunk_bg, hunk_fg = ("#1d2b3a", "#58a6ff") if pal.is_dark else ("#ddf4ff", "#0969da")
+        hunk_bg, hunk_fg = (pal.accent_soft_bg, pal.accent)
         for line in raw_diff.splitlines():
             escaped = (
                 line.replace("&", "&amp;")

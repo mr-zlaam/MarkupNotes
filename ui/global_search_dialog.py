@@ -82,8 +82,8 @@ class _SearchResultDelegate(QStyledItemDelegate):
         )
         painter.setPen(Qt.PenStyle.NoPen)
         if is_selected:
-            badge_bg = QColor("#1b4573") if pal.is_dark else QColor("#dbeafe")
-            badge_fg = QColor("#dbeafe") if pal.is_dark else QColor("#1d4ed8")
+            badge_bg = QColor(pal.accent_soft_bg)
+            badge_fg = QColor(pal.accent)
         else:
             badge_bg = QColor(pal.bg_hover)
             badge_fg = QColor(pal.text_muted)

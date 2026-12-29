@@ -143,11 +143,8 @@ class ChangeItemDelegate(QStyledItemDelegate):
                 else (QColor("#fdecec"), QColor("#b42318"))
             )
         else:
-            bg_col, txt_col = (
-                (QColor("#14283c"), QColor("#58a6ff"))
-                if is_dark
-                else (QColor("#e8f1ff"), QColor("#0a66c2"))
-            )
+            pal = get_active_palette()
+            bg_col, txt_col = (QColor(pal.accent_soft_bg), QColor(pal.accent))
 
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(bg_col)

@@ -64,7 +64,7 @@ code {
     padding: 2px 4px;
 }
 blockquote {
-    border-left: 3px solid #0a84ff;
+    border-left: 3px solid #c86b8e;
     padding-left: 12px;
     margin-left: 0;
     color: #55555e;
@@ -120,7 +120,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             --heading-color: {heading_color};
             --code-bg: {code_bg};
             --border-color: {border_color};
-            --accent-color: #0a84ff;
+            --accent-color: {accent_color};
         }}
         body {{
             background-color: var(--bg-color);
@@ -244,6 +244,8 @@ def _convert_markdown_to_styled_html(
 
     border_color = "#6c6c70" if dark_theme else "#8e8e93"
     dimmed_color = "#7c7c82" if dark_theme else "#8e8e93"
+    accent_color = "#e7aec3" if dark_theme else "#c86b8e"
+    tick_color = "#1c1c1e" if dark_theme else "#ffffff"
 
     svg_unchecked = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 16 16">'
@@ -251,10 +253,10 @@ def _convert_markdown_to_styled_html(
         f"</svg>"
     )
     svg_checked = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 16 16">'
-        '<rect x="1" y="1" width="14" height="14" rx="3.5" fill="#0a84ff" stroke="#0a84ff" stroke-width="1.8"/>'
-        '<path d="M4.5 8.5L7 11L11.5 5.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
-        "</svg>"
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 16 16">'
+        f'<rect x="1" y="1" width="14" height="14" rx="3.5" fill="{accent_color}" stroke="{accent_color}" stroke-width="1.8"/>'
+        f'<path d="M4.5 8.5L7 11L11.5 5.5" fill="none" stroke="{tick_color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+        f"</svg>"
     )
 
     b64_unchecked = base64.b64encode(svg_unchecked.encode("utf-8")).decode("ascii")
@@ -375,12 +377,14 @@ def export_note_to_html(
             heading_color = "#ffffff"
             code_bg = "#28282e"
             border_color = "#36363e"
+            accent_color = "#e7aec3"
         else:
             bg_color = "#ffffff"
             text_color = "#202024"
             heading_color = "#111114"
             code_bg = "#f5f5f8"
             border_color = "#e2e2e8"
+            accent_color = "#c86b8e"
 
         full_html = HTML_TEMPLATE.format(
             title=note_title,
@@ -389,6 +393,7 @@ def export_note_to_html(
             heading_color=heading_color,
             code_bg=code_bg,
             border_color=border_color,
+            accent_color=accent_color,
             content=extracted_content,
         )
 

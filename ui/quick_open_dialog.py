@@ -71,8 +71,8 @@ class _QuickOpenDelegate(QStyledItemDelegate):
             b_rect = QRectF(right_bound - bw, float(rect.top()) + (rect.height() - bh) / 2.0, bw, bh)
             painter.setPen(Qt.PenStyle.NoPen)
             if is_selected:
-                pill_bg = QColor("#1a3b5c") if pal.is_dark else QColor("#dbeafe")
-                pill_fg = QColor("#93c5fd") if pal.is_dark else QColor("#1d4ed8")
+                pill_bg = QColor(pal.accent_soft_bg)
+                pill_fg = QColor(pal.accent)
             else:
                 pill_bg = QColor(pal.bg_hover)
                 pill_fg = QColor(pal.text_muted)

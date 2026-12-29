@@ -28,7 +28,7 @@ def _math_muted() -> str:
 
 
 def _math_accent() -> str:
-    return "#64d2ff" if get_active_palette().is_dark else "#0077b6"
+    return get_active_palette().accent
 
 LATEX_SYMBOLS: Dict[str, str] = {
     # Lowercase Greek

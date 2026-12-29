@@ -77,7 +77,7 @@ def create_chevron_icon(
 
 
 def create_check_icon(
-    color: str = "#0a84ff",
+    color: str = "#e7aec3",
     bg_color: Optional[str] = None,
     size: int = 16,
     stroke_width: float = 1.8,
@@ -123,7 +123,7 @@ def create_close_icon(
 
 
 def create_color_circle_icon(
-    hex_color: str = "#0a84ff",
+    hex_color: str = "#e7aec3",
     color: Optional[str] = None,
     size: int = 12,
 ) -> QIcon:
@@ -249,7 +249,7 @@ def create_file_plus_icon(
 
 
 def create_all_notes_icon(
-    color: str = "#0a84ff",
+    color: str = "#e7aec3",
     size: int = 16,
 ) -> QIcon:
     """Generate a crisp vector icon for 'All Notes' (stacked notes tray)."""
@@ -267,7 +267,7 @@ def create_markdown_icon(
 def draw_checkbox_badge(
     painter: QPainter,
     badge_rect: QRect,
-    color: str = "#0a84ff",
+    color: str = "#e7aec3",
     box_color: Optional[str] = None,
 ) -> None:
     """Draw a standalone completed-checkbox badge into an existing painter."""
@@ -299,7 +299,7 @@ def draw_checkbox_badge(
 def draw_calendar_badge(
     painter: QPainter,
     badge_rect: QRect,
-    color: str = "#0a84ff",
+    color: str = "#e7aec3",
 ) -> None:
     """Draw a standalone calendar icon badge into an existing painter."""
     pen = QPen(QColor(color), 1.4)
@@ -332,7 +332,7 @@ def create_calendar_icon(
 
 
 def create_checkbox_icon(
-    color: str = "#0a84ff",
+    color: str = "#e7aec3",
     box_color: str = "#8e8e93",
     size: int = 16,
     stroke_width: float = 1.6,
@@ -493,7 +493,7 @@ def create_eye_icon(
 
 
 def create_edit_icon(
-    color: str = "#0a84ff",
+    color: str = "#e7aec3",
     size: int = 16,
     stroke_width: float = 1.4,
 ) -> QIcon:
@@ -502,7 +502,7 @@ def create_edit_icon(
 
 
 def create_alert_icon(
-    color: str = "#0a84ff",
+    color: str = "#e7aec3",
     size: int = 16,
     stroke_width: float = 1.6,
 ) -> QIcon:
@@ -511,7 +511,7 @@ def create_alert_icon(
 
 
 def create_info_icon(
-    color: str = "#0a84ff",
+    color: str = "#e7aec3",
     size: int = 16,
     stroke_width: float = 1.6,
 ) -> QIcon:
@@ -575,8 +575,8 @@ def create_code_icon(
 
 def create_badge_pixmap(
     icon: QIcon,
-    bg_color: str = "#1a2638",
-    border_color: str = "#233b5d",
+    bg_color: str = "#3d2731",
+    border_color: str = "#593847",
     badge_size: int = 36,
     icon_size: int = 20,
     corner_radius: float = 8.0,
