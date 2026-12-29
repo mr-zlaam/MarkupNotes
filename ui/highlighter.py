@@ -158,8 +158,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.quote_bar_format.setForeground(QColor(pal.accent))
         self.hr_format.setForeground(QColor(pal.md_hr))
         self.link_format.setForeground(QColor(pal.md_link))
-        self.list_marker_format.setForeground(QColor(pal.accent))
-        self.ordered_list_format.setForeground(QColor(pal.accent))
+        self.list_marker_format.setForeground(QColor(pal.md_bullet))
+        self.ordered_list_format.setForeground(QColor(pal.text_muted))
         self.strike_format.setForeground(QColor(pal.md_checked_fg))
         self.checked_task_format.setForeground(QColor(pal.md_checked_fg))
         self.tag_format.setForeground(QColor("#bf5af2" if pal.is_dark else "#8944ab"))
@@ -244,10 +244,11 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.tag_format.setForeground(QColor("#bf5af2"))
         self.tag_format.setFontWeight(QFont.Weight.DemiBold)
 
-        # List bullet / number
+        # List bullet / number (neutral editorial tones matching vector bullets)
+        pal = get_active_palette()
         self.list_marker_format = QTextCharFormat()
-        self.list_marker_format.setForeground(QColor("#0a84ff"))
-        self.list_marker_format.setFontWeight(QFont.Weight.Bold)
+        self.list_marker_format.setForeground(QColor(pal.md_bullet))
+        self.list_marker_format.setFontWeight(QFont.Weight.Medium)
 
         # Bullet hide format (transparent on inactive lines with natural gap matching checkboxes)
         self.bullet_hide_format = QTextCharFormat()
@@ -260,10 +261,10 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.ordered_list_space_format.setFontLetterSpacingType(QFont.SpacingType.AbsoluteSpacing)
         self.ordered_list_space_format.setFontLetterSpacing(14.0)
 
-        # Ordered list number format (Apple Notes blue / bold)
+        # Ordered list number format (neutral muted tone, medium weight)
         self.ordered_list_format = QTextCharFormat()
-        self.ordered_list_format.setForeground(QColor("#0a84ff"))
-        self.ordered_list_format.setFontWeight(QFont.Weight.Bold)
+        self.ordered_list_format.setForeground(QColor(pal.text_muted))
+        self.ordered_list_format.setFontWeight(QFont.Weight.Medium)
 
         # Checkboxes (transparent prefix preserving full line height and natural spacing to text)
         self.checkbox_prefix_format = QTextCharFormat()
