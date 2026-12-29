@@ -660,7 +660,7 @@ class MarkdownEditor(QTextEdit):
 
     def focusOutEvent(self, event) -> None:
         if self.slash_palette.isVisible() and not self.slash_palette.hasFocus():
-            self.slash_palette.hide()
+            self._dismiss_slash_palette(clear_session=True)
         if hasattr(self, "format_toolbar") and self.format_toolbar.isVisible() and not self.format_toolbar.hasFocus():
             self.format_toolbar.hide()
         super().focusOutEvent(event)
@@ -1368,7 +1368,14 @@ class MarkdownEditor(QTextEdit):
         self.setExtraSelections(selections)
         self.viewport().update()
 
-    def _show_slash_palette(self) -> None:
+    def _dismiss_slash_palette(self, *, clear_session: bool = True) -> None:
+        """Hide the floating slash palette and optionally clear the active slash session."""
+        if self.slash_palette.isVisible():
+            self.slash_palette.hide()
+        if clear_session:
+            self._slash_start_pos = None
+
+    def _show_slash_palette(self, query: str = "") -> None:
         """Position and display the floating slash palette directly beneath the cursor."""
         cursor_rect = self.cursorRect()
         global_pos = self.viewport().mapToGlobal(cursor_rect.bottomLeft())
@@ -1389,9 +1396,32 @@ class MarkdownEditor(QTextEdit):
                 x = screen_geom.right() - palette_w - 8
 
         self.slash_palette.move(x, y)
-        self.slash_palette.populate("")
+        self.slash_palette.populate(query)
         self.slash_palette.show()
         self.slash_palette.raise_()
+
+    def _sync_slash_palette_query(self) -> None:
+        """Re-filter the active slash session and re-open the palette once matches appear."""
+        if self._slash_start_pos is None:
+            return
+        cur_pos = self.textCursor().position()
+        if cur_pos < self._slash_start_pos:
+            self._dismiss_slash_palette(clear_session=True)
+            return
+        doc_text = self.document().toPlainText()
+        slash_idx = self._slash_start_pos - 1
+        if slash_idx < 0 or slash_idx >= len(doc_text) or doc_text[slash_idx] != "/":
+            self._dismiss_slash_palette(clear_session=True)
+            return
+        query = doc_text[self._slash_start_pos:cur_pos]
+        if "\n" in query or " " in query:
+            self._dismiss_slash_palette(clear_session=True)
+            return
+        self.slash_palette.populate(query)
+        if self.slash_palette.count() == 0:
+            self._dismiss_slash_palette(clear_session=False)
+        elif not self.slash_palette.isVisible():
+            self._show_slash_palette(query=query)
 
     def _on_slash_command_selected(self, cmd: SlashCommand) -> None:
         """Replace the typed slash query with the selected Markdown block syntax."""
@@ -4192,7 +4222,7 @@ class MarkdownEditor(QTextEdit):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """Handle clicking directly on checkboxes, buttons, scrollbars, or Ctrl+Click on links."""
         if self.slash_palette.isVisible():
-            self.slash_palette.hide()
+            self._dismiss_slash_palette(clear_session=True)
         if hasattr(self, "format_toolbar") and self.format_toolbar.isVisible():
             self.format_toolbar.hide()
 
@@ -5267,7 +5297,7 @@ class MarkdownEditor(QTextEdit):
     def wheelEvent(self, event: QWheelEvent) -> None:
         """Handle horizontal scrolling on tables and code blocks with trackpad or Shift+Wheel, and Ctrl+Wheel zooming."""
         if self.slash_palette.isVisible():
-            self.slash_palette.hide()
+            self._dismiss_slash_palette(clear_session=True)
         if hasattr(self, "format_toolbar") and self.format_toolbar.isVisible():
             self.format_toolbar.hide()
 
@@ -5337,10 +5367,10 @@ class MarkdownEditor(QTextEdit):
                 return
             self.format_toolbar.hide()
 
-        # 0. Intercept Slash Command Palette navigation and execution when open
+        # 0. Intercept Slash Command Palette navigation, execution, and typo-correction re-open
         if self.slash_palette.isVisible():
             if event.key() == Qt.Key.Key_Escape:
-                self.slash_palette.hide()
+                self._dismiss_slash_palette(clear_session=True)
                 event.accept()
                 return
 
@@ -5361,15 +5391,7 @@ class MarkdownEditor(QTextEdit):
 
             if event.key() == Qt.Key.Key_Backspace:
                 super().keyPressEvent(event)
-                cur_pos = self.textCursor().position()
-                if self._slash_start_pos is None or cur_pos < self._slash_start_pos - 1:
-                    self.slash_palette.hide()
-                else:
-                    if cur_pos < self._slash_start_pos:
-                        self.slash_palette.populate("")
-                    else:
-                        query = self.document().toPlainText()[self._slash_start_pos:cur_pos]
-                        self.slash_palette.populate(query)
+                self._sync_slash_palette_query()
                 return
 
             if event.key() in (
@@ -5380,25 +5402,43 @@ class MarkdownEditor(QTextEdit):
                 Qt.Key.Key_PageUp,
                 Qt.Key.Key_PageDown,
             ):
-                self.slash_palette.hide()
+                self._dismiss_slash_palette(clear_session=True)
                 super().keyPressEvent(event)
                 return
 
             if event.text() and event.text().isprintable():
                 if event.text() == " ":
-                    self.slash_palette.hide()
+                    self._dismiss_slash_palette(clear_session=True)
                     super().keyPressEvent(event)
                     return
                 super().keyPressEvent(event)
-                cur_pos = self.textCursor().position()
-                if self._slash_start_pos is not None and cur_pos >= self._slash_start_pos:
-                    query = self.document().toPlainText()[self._slash_start_pos:cur_pos]
-                    if "\n" in query:
-                        self.slash_palette.hide()
-                    else:
-                        self.slash_palette.populate(query)
-                        if self.slash_palette.count() == 0:
-                            self.slash_palette.hide()
+                self._sync_slash_palette_query()
+                return
+        elif self._slash_start_pos is not None:
+            if event.key() == Qt.Key.Key_Backspace:
+                super().keyPressEvent(event)
+                self._sync_slash_palette_query()
+                return
+            if event.key() in (
+                Qt.Key.Key_Escape,
+                Qt.Key.Key_Return,
+                Qt.Key.Key_Enter,
+                Qt.Key.Key_Tab,
+                Qt.Key.Key_Left,
+                Qt.Key.Key_Right,
+                Qt.Key.Key_Home,
+                Qt.Key.Key_End,
+                Qt.Key.Key_PageUp,
+                Qt.Key.Key_PageDown,
+            ) or event.text() == " ":
+                self._dismiss_slash_palette(clear_session=True)
+            elif (
+                event.text()
+                and event.text().isprintable()
+                and not (event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier))
+            ):
+                super().keyPressEvent(event)
+                self._sync_slash_palette_query()
                 return
 
         cursor = self.textCursor()
