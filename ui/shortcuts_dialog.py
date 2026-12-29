@@ -93,10 +93,12 @@ SHORTCUT_GROUPS: List[Tuple[str, List[Tuple[str, str, List[str]]]]] = [
         "Panels, Sync & Export",
         [
             ("Toggle Folders Sidebar", "Expand or collapse the folder tree sidebar", ["Ctrl", "\\"]),
+            ("Focus Explorer Sidebar", "Move keyboard focus to the file explorer", ["Ctrl", "E"]),
+            ("Collapse / Expand All Folders", "Toggle all folders when Explorer is visible", ["Ctrl", "Left"]),
             ("Toggle Notes List Pane", "Expand or collapse the note cards list", ["Ctrl", "Shift", "\\"]),
             ("Cloud Backup & History", "Open Git sync & version history panel", ["Ctrl", "Shift", "B"]),
             ("Open Markdown File", "Open external .md document into notes", ["Ctrl", "O"]),
-            ("Export Note", "Export note to PDF, HTML, or Markdown", ["Ctrl", "E"]),
+            ("Export Note", "Export note to PDF, HTML, or Markdown", ["Ctrl", "Shift", "E"]),
             ("Keyboard Shortcuts", "Display this keyboard shortcuts cheatsheet", ["Ctrl", "/"]),
             ("Preferences & Settings", "Open application settings dialog", ["Ctrl", ","]),
             ("Toggle Dark / Light Mode", "Switch between Dark Mode and Light Mode", ["Alt", "D"]),

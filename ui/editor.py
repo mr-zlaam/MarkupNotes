@@ -6308,7 +6308,7 @@ class EditorPanel(QWidget):
         self.export_btn = QPushButton(parent=self.tab_bar)
         self.export_btn.setObjectName("IconButton")
         self.export_btn.setIcon(create_export_icon("#8e8e93", size=15))
-        self.export_btn.setToolTip("Export Note (Ctrl+E)")
+        self.export_btn.setToolTip("Export Note (Ctrl+Shift+E)")
         self.export_btn.setFixedSize(26, 26)
         self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn.setEnabled(False)

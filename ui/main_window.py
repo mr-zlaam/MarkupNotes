@@ -329,9 +329,23 @@ class MainWindow(QMainWindow):
         replace_sc = QShortcut(QKeySequence("Ctrl+H"), self)
         replace_sc.activated.connect(self._on_ctrl_h)
 
-        # Export Note (Ctrl+E)
-        export_sc = QShortcut(QKeySequence("Ctrl+E"), self)
+        # Export Note (Ctrl+Shift+E)
+        export_sc = QShortcut(QKeySequence("Ctrl+Shift+E"), self)
+        export_sc.setContext(Qt.ShortcutContext.WindowShortcut)
         export_sc.activated.connect(self.editor.export_current_note)
+        self._registered_shortcuts.append(export_sc)
+
+        # Focus Explorer Sidebar (Ctrl+E, VS Code-style)
+        focus_explorer_sc = QShortcut(QKeySequence("Ctrl+E"), self)
+        focus_explorer_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        focus_explorer_sc.activated.connect(self._on_focus_explorer)
+        self._registered_shortcuts.append(focus_explorer_sc)
+
+        # Collapse / Expand All Folders (Ctrl+Left, whenever Explorer is visible)
+        collapse_all_sc = QShortcut(QKeySequence("Ctrl+Left"), self)
+        collapse_all_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        collapse_all_sc.activated.connect(self._on_toggle_collapse_all_folders)
+        self._registered_shortcuts.append(collapse_all_sc)
 
         # Delete Note (Ctrl+D)
         delete_sc = QShortcut(QKeySequence("Ctrl+D"), self)
@@ -2030,6 +2044,30 @@ class MainWindow(QMainWindow):
     def _toggle_notes_list(self) -> None:
         """Alias for toggling the unified Explorer sidebar."""
         self._toggle_sidebar()
+
+    def _on_focus_explorer(self) -> None:
+        """Reveal the Explorer sidebar if collapsed and move keyboard focus to the file tree."""
+        sizes = self.splitter.sizes()
+        if not self.config.layout.folders_visible or (sizes and sizes[0] <= 0):
+            self._toggle_sidebar()
+        tree = self.explorer_sidebar.tree_widget
+        tree.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        if tree.currentItem() is None:
+            for idx in range(tree.topLevelItemCount()):
+                item = tree.topLevelItem(idx)
+                if item is not None and not item.isHidden():
+                    tree.setCurrentItem(item)
+                    break
+
+    def _on_toggle_collapse_all_folders(self) -> None:
+        """Toggle collapse/expand all folders regardless of focus unless Explorer is hidden."""
+        sizes = self.splitter.sizes()
+        if (
+            self.config.layout.folders_visible
+            and self.explorer_sidebar.isVisible()
+            and (not sizes or sizes[0] > 0)
+        ):
+            self.explorer_sidebar.toggle_collapse_all_folders()
 
     def toggle_backup_panel(self) -> None:
         """Toggle right-side Backup & Version History panel with smooth slide animation."""

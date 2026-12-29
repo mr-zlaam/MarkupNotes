@@ -88,6 +88,53 @@ class _ExplorerTreeWidget(QTreeWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+
+    def _last_visible_item(self) -> Optional[QTreeWidgetItem]:
+        """Return the bottom-most visible QTreeWidgetItem in the tree."""
+        count = self.topLevelItemCount()
+        for idx in range(count - 1, -1, -1):
+            item = self.topLevelItem(idx)
+            if item is None or item.isHidden():
+                continue
+            cur = item
+            while cur.isExpanded() and cur.childCount() > 0:
+                last_visible_child = None
+                for c_idx in range(cur.childCount() - 1, -1, -1):
+                    child = cur.child(c_idx)
+                    if child is not None and not child.isHidden():
+                        last_visible_child = child
+                        break
+                if last_visible_child is None:
+                    break
+                cur = last_visible_child
+            return cur
+        return None
+
+    def updateGeometries(self) -> None:
+        """Allow scrolling the last explorer item up to the vertical middle of the sidebar."""
+        super().updateGeometries()
+        vp_h = self.viewport().height()
+        if vp_h <= 0:
+            return
+        overscroll = vp_h // 2
+        vsb = self.verticalScrollBar()
+        if vsb is None:
+            return
+        if vsb.maximum() > 0:
+            vsb.setMaximum(vsb.maximum() + overscroll)
+            return
+        last_item = self._last_visible_item()
+        if last_item is None:
+            return
+        last_rect = self.visualItemRect(last_item)
+        if not last_rect.isValid():
+            return
+        content_bottom = last_rect.bottom() + 1 + vsb.value()
+        target_max = max(0, content_bottom - (vp_h - overscroll))
+        if target_max > 0:
+            vsb.setPageStep(vp_h)
+            vsb.setRange(0, target_max)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         item = self.itemAt(event.position().toPoint())
