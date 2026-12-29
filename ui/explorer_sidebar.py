@@ -273,8 +273,11 @@ class _ExplorerTreeDelegate(QStyledItemDelegate):
         if is_drop_target:
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(QPen(QColor("#0a84ff"), 1.5))
-            painter.setBrush(QColor(10, 132, 255, 36))
+            accent_c = QColor(get_active_palette().accent)
+            painter.setPen(QPen(accent_c, 1.5))
+            soft_fill = QColor(accent_c)
+            soft_fill.setAlpha(36)
+            painter.setBrush(soft_fill)
             painter.drawRoundedRect(option.rect.adjusted(2, 1, -2, -1), 5, 5)
             painter.restore()
 

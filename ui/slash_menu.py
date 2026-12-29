@@ -164,26 +164,27 @@ class SlashItemDelegate(QStyledItemDelegate):
         painter.setPen(QPen(QColor("#38383e"), 1))
         painter.drawRoundedRect(badge_rect, 6, 6)
 
+        accent_hex = get_active_palette().accent
         # Icon text / symbol
         if cmd.id == "checkbox":
             draw_checkbox_badge(
                 painter,
                 badge_rect,
-                color="#0a84ff" if is_selected else "#0a84ff",
-                box_color="#0a84ff" if is_selected else "#8e8e93",
+                color=accent_hex,
+                box_color=accent_hex if is_selected else "#8e8e93",
             )
         elif cmd.id == "date":
             draw_calendar_badge(
                 painter,
                 badge_rect,
-                color="#0a84ff" if is_selected else "#8e8e93",
+                color=accent_hex if is_selected else "#8e8e93",
             )
         else:
             icon_font = QFont(option.font)
             icon_font.setPointSize(10)
             icon_font.setBold(False)
             painter.setFont(icon_font)
-            painter.setPen(QColor("#0a84ff" if is_selected else "#c8c8cc"))
+            painter.setPen(QColor(accent_hex if is_selected else "#c8c8cc"))
             painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, cmd.icon)
 
         # Title

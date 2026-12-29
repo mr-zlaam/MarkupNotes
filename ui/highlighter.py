@@ -179,9 +179,10 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.transparent_line_format = QTextCharFormat()
         self.transparent_line_format.setForeground(QColor(0, 0, 0, 0))
 
+        pal = get_active_palette()
         # Dynamic date keyword format for active line editing
         self.date_keyword_format = QTextCharFormat()
-        self.date_keyword_format.setForeground(QColor("#0a84ff"))
+        self.date_keyword_format.setForeground(QColor(pal.accent))
         self.date_keyword_format.setFontWeight(QFont.Weight.DemiBold)
 
         # Muted syntax marker format when cursor is on the active line
@@ -210,7 +211,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
 
         # Active table pipe format
         self.table_pipe_format = QTextCharFormat()
-        self.table_pipe_format.setForeground(QColor("#0a84ff"))
+        self.table_pipe_format.setForeground(QColor(pal.accent))
         self.table_pipe_format.setFontWeight(QFont.Weight.Bold)
 
         # Source-mode monospace table formats (aligned columns like Obsidian)
@@ -226,7 +227,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.quote_format.setForeground(QColor("#98989d"))
 
         self.quote_bar_format = QTextCharFormat()
-        self.quote_bar_format.setForeground(QColor("#0a84ff"))
+        self.quote_bar_format.setForeground(QColor(pal.accent))
         self.quote_bar_format.setFontWeight(QFont.Weight.Bold)
 
         # Horizontal rule
@@ -236,7 +237,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
 
         # Link
         self.link_format = QTextCharFormat()
-        self.link_format.setForeground(QColor("#0a84ff"))
+        self.link_format.setForeground(QColor(pal.md_link))
         self.link_format.setFontUnderline(True)
 
         # Tag

@@ -393,14 +393,14 @@ class ModernGitHubAuthDialog(QDialog):
     def _open_token_page(self) -> None:
         """Open browser to the official GitHub Personal Access Token creation page."""
         QDesktopServices.openUrl(QUrl(self.github_client.TOKEN_GENERATE_URL))
-        self.status_lbl.setStyleSheet("color: #0a84ff;")
+        self.status_lbl.setStyleSheet(f"color: {get_active_palette().accent};")
         self.status_lbl.setText("Opened GitHub in browser. Scroll to the bottom and click 'Generate token'.")
         self.adjustSize()
 
     def _toggle_echo_mode(self) -> None:
         if self.token_input.echoMode() == QLineEdit.EchoMode.Password:
             self.token_input.setEchoMode(QLineEdit.EchoMode.Normal)
-            self.btn_show_token.setIcon(create_eye_icon(open_eye=False, color="#0a84ff", size=16))
+            self.btn_show_token.setIcon(create_eye_icon(open_eye=False, color=get_active_palette().accent, size=16))
             self.btn_show_token.setToolTip("Hide token")
         else:
             self.token_input.setEchoMode(QLineEdit.EchoMode.Password)

@@ -256,7 +256,7 @@ class SelectionFormatToolbar(QFrame):
         self.todo_btn = QPushButton(parent=self)
         self.todo_btn.setObjectName("FormatBtn")
         self.todo_btn.setToolTip("To-Do Checkbox (- [ ])")
-        self.todo_btn.setIcon(create_checkbox_icon(color="#0a84ff", box_color="#d0d0d4", size=14))
+        self.todo_btn.setIcon(create_checkbox_icon(color=get_active_palette().accent, box_color="#d0d0d4", size=14))
         self.todo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.todo_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.todo_btn.clicked.connect(lambda: self.format_requested.emit("todo"))

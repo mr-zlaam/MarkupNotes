@@ -663,9 +663,10 @@ class BackupPanel(QWidget):
             )
 
         if status.ahead > 0:
-            self.sync_dot.setStyleSheet("color: #0a84ff; font-size: 8px;")
+            accent = get_active_palette().accent
+            self.sync_dot.setStyleSheet(f"color: {accent}; font-size: 8px;")
             self.lbl_sync_status.setText(f"{status.ahead} commit(s) ready to push")
-            self.lbl_sync_status.setStyleSheet("color: #0a84ff; font-size: 10px;")
+            self.lbl_sync_status.setStyleSheet(f"color: {accent}; font-size: 10px;")
         elif total > 0:
             self.sync_dot.setStyleSheet("color: #e5a93c; font-size: 8px;")
             self.lbl_sync_status.setText(f"{total} unbacked change(s)")
@@ -743,9 +744,10 @@ class BackupPanel(QWidget):
 
         self.btn_sync.setEnabled(False)
         self.btn_sync.setText("Syncing with GitHub...")
-        self.sync_dot.setStyleSheet("color: #0a84ff; font-size: 8px;")
+        accent = get_active_palette().accent
+        self.sync_dot.setStyleSheet(f"color: {accent}; font-size: 8px;")
         self.lbl_sync_status.setText("Uploading changes...")
-        self.lbl_sync_status.setStyleSheet("color: #0a84ff; font-size: 10px;")
+        self.lbl_sync_status.setStyleSheet(f"color: {accent}; font-size: 10px;")
 
         self._sync_thread = SyncWorker(self.git_manager)
         self._sync_thread.finished.connect(self._on_sync_finished)

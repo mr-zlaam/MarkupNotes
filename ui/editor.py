@@ -228,23 +228,24 @@ class NoteTitleEdit(QTextEdit):
         title_font.setWeight(QFont.Weight.Bold)
         self.setFont(title_font)
         self.document().setDefaultFont(title_font)
-        self.setStyleSheet("""
-            QTextEdit#NoteTitleEdit {
+        pal = get_active_palette()
+        self.setStyleSheet(f"""
+            QTextEdit#NoteTitleEdit {{
                 background-color: transparent;
                 border: none;
                 color: #ffffff;
                 font-size: 26px;
                 font-weight: 700;
                 padding: 8px 4px 4px 4px;
-                selection-background-color: #0a84ff;
-            }
-            QTextEdit#NoteTitleEdit:focus {
+                selection-background-color: {pal.accent};
+            }}
+            QTextEdit#NoteTitleEdit:focus {{
                 border: none;
                 background-color: transparent;
-            }
-            QTextEdit#NoteTitleEdit:disabled {
+            }}
+            QTextEdit#NoteTitleEdit:disabled {{
                 color: #555555;
-            }
+            }}
         """)
         self.textChanged.connect(self._on_internal_text_changed)
 
@@ -1352,8 +1353,9 @@ class MarkdownEditor(QTextEdit):
             sel.cursor = c
 
             if i == self._current_search_idx:
-                sel.format.setBackground(QColor("#0a84ff"))
-                sel.format.setForeground(QColor("#ffffff"))
+                pal = get_active_palette()
+                sel.format.setBackground(QColor(pal.accent))
+                sel.format.setForeground(QColor(pal.text_on_accent))
                 if scroll_to_active:
                     self.setTextCursor(c)
                     self.ensureCursorVisible()
@@ -2753,7 +2755,7 @@ class MarkdownEditor(QTextEdit):
             if has_sel and (tr.start_block <= sel_end_b and tr.end_block >= sel_start_b):
                 painter.save()
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                painter.setPen(QPen(QColor("#0a84ff"), 1.2))
+                painter.setPen(QPen(QColor(pal.accent), 1.2))
                 painter.setBrush(QBrush(QColor(38, 79, 135, 120)))
                 painter.drawRoundedRect(table_rect, 6.0, 6.0)
                 painter.restore()
@@ -2893,7 +2895,7 @@ class MarkdownEditor(QTextEdit):
                 if has_sel and (mr.start_block <= sel_end_b and mr.end_block >= sel_start_b):
                     painter.save()
                     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                    painter.setPen(QPen(QColor("#0a84ff"), 1.2))
+                    painter.setPen(QPen(QColor(pal.accent), 1.2))
                     painter.setBrush(QBrush(QColor(38, 79, 135, 120)))
                     painter.drawRoundedRect(math_rect, 6.0, 6.0)
                     painter.restore()
@@ -2926,7 +2928,7 @@ class MarkdownEditor(QTextEdit):
                 if has_sel and (mmd.start_block <= sel_end_b and mmd.end_block >= sel_start_b):
                     painter.save()
                     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                    painter.setPen(QPen(QColor("#0a84ff"), 1.2))
+                    painter.setPen(QPen(QColor(pal.accent), 1.2))
                     painter.setBrush(QBrush(QColor(38, 79, 135, 120)))
                     painter.drawRoundedRect(mmd_rect, 6.0, 6.0)
                     painter.restore()
@@ -2961,7 +2963,7 @@ class MarkdownEditor(QTextEdit):
                 scale = getattr(self, "ui_scale", 1.0)
                 painter.save()
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                painter.setPen(QPen(QColor("#0a84ff"), 1.2))
+                painter.setPen(QPen(QColor(pal.accent), 1.2))
                 painter.setBrush(QBrush(QColor(38, 79, 135, 120)))
                 corner_r = round(8.0 * scale, 1)
                 painter.drawRoundedRect(card_rect, corner_r, corner_r)
@@ -2998,7 +3000,7 @@ class MarkdownEditor(QTextEdit):
             if has_sel and (sel_start_b <= b_num <= sel_end_b):
                 painter.save()
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                painter.setPen(QPen(QColor("#0a84ff"), 1.2))
+                painter.setPen(QPen(QColor(pal.accent), 1.2))
                 painter.setBrush(QBrush(QColor(38, 79, 135, 120)))
                 corner_r = round(10.0 * scale, 1)
                 painter.drawRoundedRect(card_rect, corner_r, corner_r)
@@ -3050,7 +3052,7 @@ class MarkdownEditor(QTextEdit):
             if has_sel and (vr.start_block <= sel_end_b and vr.end_block >= sel_start_b):
                 painter.save()
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                painter.setPen(QPen(QColor("#0a84ff"), 1.2))
+                painter.setPen(QPen(QColor(pal.accent), 1.2))
                 painter.setBrush(QBrush(QColor(38, 79, 135, 120)))
                 corner_r = round(10.0 * scale, 1)
                 painter.drawRoundedRect(card_rect, corner_r, corner_r)
@@ -3165,7 +3167,7 @@ class MarkdownEditor(QTextEdit):
             if has_sel and (ir.start_block <= sel_end_b and ir.end_block >= sel_start_b):
                 painter.save()
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                painter.setPen(QPen(QColor("#0a84ff"), 1.2))
+                painter.setPen(QPen(QColor(pal.accent), 1.2))
                 painter.setBrush(QBrush(QColor(38, 79, 135, 120)))
                 corner_r = round(8.0 * scale, 1)
                 painter.drawRoundedRect(img_rect, corner_r, corner_r)
@@ -3401,16 +3403,17 @@ class MarkdownEditor(QTextEdit):
         level = max(0, indent_len // 2)
         cx = float(cursor_rect.left()) + 10.0 * scale
         cy = float(cursor_rect.top()) + float(cursor_rect.height()) / 2.0
+        accent_c = QColor(get_active_palette().accent)
 
         if level == 0:
             # Level 0: Solid circular bullet
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(QColor("#0a84ff")))
+            painter.setBrush(QBrush(accent_c))
             dot_r = max(1.5, round(3.0 * scale, 1))
             painter.drawEllipse(QPointF(cx, cy), dot_r, dot_r)
         elif level == 1:
             # Level 1: Open ring bullet
-            pen = QPen(QColor("#0a84ff"), max(1.0, round(1.6 * scale, 1)))
+            pen = QPen(accent_c, max(1.0, round(1.6 * scale, 1)))
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -3419,7 +3422,7 @@ class MarkdownEditor(QTextEdit):
         else:
             # Level 2+: Solid square bullet
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(QColor("#0a84ff")))
+            painter.setBrush(QBrush(accent_c))
             sq = max(2.5, round(4.8 * scale, 1))
             painter.drawRect(QRectF(cx - sq / 2.0, cy - sq / 2.0, sq, sq))
 
@@ -3433,11 +3436,13 @@ class MarkdownEditor(QTextEdit):
         radius = round(3.5 * scale, 1)
 
         if is_checked:
-            painter.setPen(QPen(QColor("#0a84ff"), max(1.0, round(1.5 * scale, 1))))
-            painter.setBrush(QBrush(QColor("#0a84ff")))
+            accent_c = QColor(get_active_palette().accent)
+            painter.setPen(QPen(accent_c, max(1.0, round(1.5 * scale, 1))))
+            painter.setBrush(QBrush(accent_c))
             painter.drawRoundedRect(box_rect, radius, radius)
 
-            check_pen = QPen(QColor("#ffffff"), max(1.0, round(1.9 * scale, 1)))
+            tick_color = QColor("#1c1c1e") if accent_c.lightness() >= 140 else QColor("#ffffff")
+            check_pen = QPen(tick_color, max(1.0, round(1.9 * scale, 1)))
             check_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             check_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(check_pen)
@@ -6342,7 +6347,9 @@ class EditorPanel(QWidget):
         # Startup safeguard overlay for very large notes (>= 2 MB) to prevent slow launch loops
         self._deferred_overlay = QWidget(parent=self)
         self._deferred_overlay.setObjectName("DeferredLargeNoteCard")
-        self._deferred_overlay.setStyleSheet("""
+        pal = get_active_palette()
+        self._deferred_overlay.setStyleSheet(
+            """
             QWidget#DeferredLargeNoteCard {
                 background-color: rgba(32, 32, 36, 240);
                 border: 1px solid #3a3a40;
@@ -6362,8 +6369,8 @@ class EditorPanel(QWidget):
                 border: none;
             }
             QPushButton#DeferredLoadBtn {
-                background-color: #0a84ff;
-                color: #ffffff;
+                background-color: __ACCENT__;
+                color: __TEXT_ON_ACCENT__;
                 border: none;
                 border-radius: 6px;
                 padding: 6px 16px;
@@ -6371,9 +6378,12 @@ class EditorPanel(QWidget):
                 font-weight: 600;
             }
             QPushButton#DeferredLoadBtn:hover {
-                background-color: #2194ff;
+                background-color: __ACCENT_HOVER__;
             }
-        """)
+        """.replace("__ACCENT_HOVER__", pal.accent_hover)
+            .replace("__ACCENT__", pal.accent)
+            .replace("__TEXT_ON_ACCENT__", pal.text_on_accent)
+        )
         def_layout = QVBoxLayout(self._deferred_overlay)
         def_layout.setContentsMargins(22, 18, 22, 18)
         def_layout.setSpacing(8)
@@ -6912,6 +6922,7 @@ class EditorPanel(QWidget):
 
         restored_cursor_pos = 0
         restored_scroll_y = 0
+        restored = False
         if self._pending_restore_state is not None:
             restore_path, r_pos, r_scroll = self._pending_restore_state
             self._pending_restore_state = None
@@ -6920,6 +6931,18 @@ class EditorPanel(QWidget):
                 cur = self.editor.textCursor()
                 restored_cursor_pos = cur.position()
                 restored_scroll_y = self.editor.verticalScrollBar().value()
+                restored = True
+        if not restored:
+            first_block = doc.firstBlock()
+            if first_block.isValid():
+                end_first_pos = first_block.position() + len(first_block.text())
+                cur = QTextCursor(doc)
+                cur.setPosition(end_first_pos)
+                self.editor.setTextCursor(cur)
+                self.editor.highlighter.active_block_number = first_block.blockNumber()
+                self.editor.highlighter.cursor_pos_in_block = cur.positionInBlock()
+                self.editor.highlighter.rehighlightBlock(first_block)
+                restored_cursor_pos = cur.position()
 
         if mtime_ns is not None and size_bytes is not None:
             ui_scale, font_size_pt, font_family = self._current_style_signature()
